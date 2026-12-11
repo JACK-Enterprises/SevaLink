@@ -1,6 +1,6 @@
-# Builds the app and tests it on every push, against a temporary database.
-# It never touches the real database.
-name: Build and test
+# Builds and tests the app on every push, against a temporary database, then publishes
+# a sample-data demo to GitHub Pages. It never touches the real database.
+name: Build, test and publish
 
 on:
   push:
@@ -60,3 +60,50 @@ jobs:
         run: |
           npm start > app.log 2>&1 &
           npm test || { echo "--- app log"; cat app.log; exit 1; }
+
+  site:
+    name: Build the public demo
+    needs: test
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      # GitHub Pages serves files only: no server, so no API and no database.
+      - name: Build plain files
+        run: |
+          rm -rf app/api
+          npm run build
+        env:
+          NEXT_PUBLIC_STATIC_SITE: "true"
+          NEXT_PUBLIC_BASE_PATH: /${{ github.event.repository.name }}
+
+      - uses: actions/upload-pages-artifact@v5
+        with:
+          path: out
+
+  publish:
+    name: Publish to GitHub Pages
+    needs: site
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@v5

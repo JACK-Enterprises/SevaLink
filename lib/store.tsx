@@ -69,6 +69,11 @@ export function DemoProvider({ children }: { children: React.ReactNode }) {
 
   // With a database: load, then check every 3 seconds for the other person's moves.
   useEffect(() => {
+    // The public demo is plain files: there is no server to ask.
+    if (process.env.NEXT_PUBLIC_STATIC_SITE) {
+      setReady(true);
+      return;
+    }
     let timer: ReturnType<typeof setTimeout>;
     let stopped = false;
     let first = true;

@@ -37,7 +37,9 @@ The tables are in `db/schema.sql`, with row level security on and no public poli
 
 On every push, GitHub Actions (`.github/workflows/ci.yml`) installs, builds, type checks, creates a temporary PostgreSQL database and tests every screen and job rule. See the Actions tab. It never touches your real database.
 
-GitHub Actions only tests the app. It does not host it.
+## Public demo
+
+After the tests pass on `main`, the same workflow publishes the screens to https://jack-enterprises.github.io/SevaLink/. GitHub Pages serves files only, so the demo has no server and no database: it uses sample data kept in each visitor's browser, and nothing typed there is sent anywhere.
 
 ## Try the whole job flow
 

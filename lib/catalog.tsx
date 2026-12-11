@@ -16,6 +16,7 @@ const Ctx = createContext<{ workers: Worker[]; reviews: Review[] }>(sample);
 export function CatalogProvider({ children }: { children: React.ReactNode }) {
   const [catalog, setCatalog] = useState(sample);
   useEffect(() => {
+    if (process.env.NEXT_PUBLIC_STATIC_SITE) return;
     fetch("/api/catalog")
       .then((r) => r.json())
       .then((d) => d.workers?.length && setCatalog({ workers: d.workers, reviews: d.reviews }))
