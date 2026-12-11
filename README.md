@@ -27,6 +27,8 @@ npm run db:setup
 
 4. Restart the app. `/api/health` should show `{"database":"connected"}`.
 
+Shortcut: `npm run db:connect` asks for the password (hidden), runs the setup and saves it to `.env.local` for you.
+
 Supabase's direct address (`db.<project>.supabase.co`) works over IPv6 only. If your network or hosting has no IPv6, use the "Session pooler" address from Supabase > Connect.
 
 The tables are in `db/schema.sql`, with row level security on and no public policies, so only the app server can reach them.
