@@ -45,18 +45,19 @@ jobs:
       - name: Install
         run: npm ci
 
-      - name: Build
+      - name: Build the frontend
         run: npm run build
 
       - name: Check types
         run: npm run typecheck
 
       - name: Create tables and sample data (twice, to prove it is safe to repeat)
+        working-directory: backend
         run: |
           node scripts/db-setup.mjs
           node scripts/db-setup.mjs
 
-      - name: Start the app and test it
+      - name: Start the backend and frontend, then test them
         run: |
           npm start > app.log 2>&1 &
           npm test || { echo "--- app log"; cat app.log; exit 1; }
@@ -78,18 +79,16 @@ jobs:
       - name: Install
         run: npm ci
 
-      # GitHub Pages serves files only: no server, so no API and no database.
+      # GitHub Pages serves files only: no backend and no database.
       - name: Build plain files
-        run: |
-          rm -rf app/api
-          npm run build
+        run: npm run build
         env:
           NEXT_PUBLIC_STATIC_SITE: "true"
           NEXT_PUBLIC_BASE_PATH: /${{ github.event.repository.name }}
 
       - uses: actions/upload-pages-artifact@v5
         with:
-          path: out
+          path: frontend/out
 
   publish:
     name: Publish to GitHub Pages

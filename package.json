@@ -2,31 +2,20 @@
   "name": "sevalink",
   "version": "0.1.0",
   "private": true,
+  "workspaces": [
+    "frontend",
+    "backend"
+  ],
   "scripts": {
-    "dev": "next dev",
-    "build": "next build",
-    "start": "next start",
-    "typecheck": "tsc --noEmit",
-    "db:setup": "node --env-file=.env.local scripts/db-setup.mjs",
-    "db:connect": "node scripts/db-connect.mjs",
-    "test": "node scripts/test-api.mjs"
-  },
-  "dependencies": {
-    "leaflet": "^1.9.4",
-    "lucide-react": "^1.90.0",
-    "next": "^16.5.1",
-    "postgres": "^4.3.0",
-    "react": "^19.3.1",
-    "react-dom": "^19.3.1",
-    "react-leaflet": "^5.0.0"
+    "dev": "concurrently -k -n backend,frontend \"npm run dev -w backend\" \"npm run dev -w frontend\"",
+    "start": "concurrently -k -n backend,frontend \"npm run start -w backend\" \"npm run start -w frontend\"",
+    "build": "npm run build -w frontend",
+    "typecheck": "npm run typecheck --workspaces",
+    "db:setup": "npm run db:setup -w backend",
+    "db:connect": "npm run db:connect -w backend",
+    "test": "node backend/scripts/test-api.mjs"
   },
   "devDependencies": {
-    "@tailwindcss/postcss": "^4.3.5",
-    "@types/leaflet": "^1.9.23",
-    "@types/node": "^26.6.12",
-    "@types/react": "^19.3.3",
-    "@types/react-dom": "^19.3.0",
-    "tailwindcss": "^4.3.5",
-    "typescript": "^5.9.3"
+    "concurrently": "^10.1.0"
   }
 }
