@@ -33,6 +33,12 @@ Supabase's direct address (`db.<project>.supabase.co`) works over IPv6 only. If 
 
 The tables are in `db/schema.sql`, with row level security on and no public policies, so only the app server can reach them.
 
+## Automatic tests
+
+On every push, GitHub Actions (`.github/workflows/ci.yml`) installs, builds, type checks, creates a temporary PostgreSQL database and tests every screen and job rule. See the Actions tab. It never touches your real database.
+
+GitHub Actions only tests the app. It does not host it.
+
 ## Try the whole job flow
 
 1. `/client/chat`: accept the worker's price.

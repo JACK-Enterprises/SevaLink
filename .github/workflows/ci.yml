@@ -1,0 +1,62 @@
+# Builds the app and tests it on every push, against a temporary database.
+# It never touches the real database.
+name: Build and test
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_PASSWORD: throwaway-test-password
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+
+    # The database above exists only for this run, so this password protects nothing.
+    env:
+      DATABASE_URL: postgresql://postgres@127.0.0.1:5432/postgres
+      DATABASE_PASSWORD: throwaway-test-password
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+
+      - name: Install
+        run: npm ci
+
+      - name: Build
+        run: npm run build
+
+      - name: Check types
+        run: npm run typecheck
+
+      - name: Create tables and sample data (twice, to prove it is safe to repeat)
+        run: |
+          node scripts/db-setup.mjs
+          node scripts/db-setup.mjs
+
+      - name: Start the app and test it
+        run: |
+          npm start > app.log 2>&1 &
+          npm test || { echo "--- app log"; cat app.log; exit 1; }

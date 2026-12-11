@@ -8,7 +8,8 @@
     "start": "next start",
     "typecheck": "tsc --noEmit",
     "db:setup": "node --env-file=.env.local scripts/db-setup.mjs",
-    "db:connect": "node scripts/db-connect.mjs"
+    "db:connect": "node scripts/db-connect.mjs",
+    "test": "node scripts/test-api.mjs"
   },
   "dependencies": {
     "leaflet": "^1.9.4",
