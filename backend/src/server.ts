@@ -1,40 +1,116 @@
-// The SevaLink API. The frontend passes every /api/... request here.
+// The LabourSathi API. The frontend passes every /api/... request here.
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
-import type { Side } from "../shared/job-types.ts";
-import { db } from "./db.ts";
-import { act, RuleError, snapshot } from "./job.ts";
+import * as admin from "./admin.ts";
+import * as auth from "./auth.ts";
+import * as bookings from "./bookings.ts";
+import { db, type Sql } from "./db.ts";
+import * as files from "./files.ts";
+import { must, RuleError, type Body } from "./rules.ts";
+import * as workers from "./workers.ts";
+import type { Role, User } from "../shared/types.ts";
 
 const port = Number(process.env.API_PORT) || 4000;
-// Reachable from this computer only, because there is no login yet.
+// Reachable from this computer only. The frontend is the way in.
 const host = process.env.API_HOST || "127.0.0.1";
 
-const send = (res: ServerResponse, status: number, body: unknown) => {
-  res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" });
+const send = (res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}) => {
+  res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store", ...headers });
   res.end(JSON.stringify(body));
 };
 
-const side = (v: unknown): Side => (v === "worker" ? "worker" : "client");
-
 const code = (err: unknown) => (err as { code?: string }).code;
 
-async function readJson(req: IncomingMessage) {
-  let text = "";
+async function readJson(req: IncomingMessage, limit: number): Promise<Body> {
+  // A JSON content type cannot be sent by another website without permission.
+  must(req.headers["content-type"]?.startsWith("application/json"), "Send JSON.", 415);
+  const chunks: Buffer[] = [];
+  let size = 0;
   for await (const chunk of req) {
-    text += chunk;
-    if (text.length > 10_000) throw new RuleError("That is too long.");
+    size += chunk.length;
+    must(size <= limit, "That is too large.", 413);
+    chunks.push(chunk);
   }
   try {
-    return JSON.parse(text) ?? {};
-  } catch {
-    throw new RuleError("Send JSON.");
+    const value = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+    must(value && typeof value === "object", "Send JSON.", 400);
+    return value;
+  } catch (err) {
+    if (err instanceof RuleError) throw err;
+    throw new RuleError("Send JSON.", 400);
   }
 }
+
+type Context = { sql: Sql; me: User | null; token: string; query: URLSearchParams; body: Body; res: ServerResponse };
+type Handler = (c: Context & { me: User }) => unknown;
+/** Who may call it: anyone, any signed-in person, or one role. */
+type Route = [who: "anyone" | "user" | Role, handler: Handler];
+
+const signIn = async (c: Context, id: string) => {
+  const token = await auth.startSession(c.sql, id);
+  c.res.setHeader("set-cookie", auth.sessionCookie(token));
+  return { ok: true };
+};
+
+const routes: Record<string, Route> = {
+  "POST /api/auth/otp": ["anyone", (c) => auth.sendOtp(c.sql, c.body)],
+  "POST /api/auth/register": ["anyone", async (c) => signIn(c, await auth.register(c.sql, c.body))],
+  "POST /api/auth/login": ["anyone", async (c) => signIn(c, await auth.login(c.sql, c.body))],
+  "POST /api/auth/logout": ["anyone", async (c) => {
+    if (c.token) await auth.endSession(c.sql, c.token);
+    c.res.setHeader("set-cookie", auth.sessionCookie(""));
+    return { ok: true };
+  }],
+  "GET /api/me": ["anyone", async (c) => {
+    const me = c.me as User | null;
+    if (!me) return { user: null };
+    const [n] = await c.sql`select count(*)::int as unread from ls_notifications where user_id = ${me.id} and not seen`;
+    const [w] = me.role === "worker" ? await c.sql`select status, online from ls_workers where user_id = ${me.id}` : [];
+    return { user: me, unread: n.unread, worker: w ?? null };
+  }],
+  "POST /api/me": ["user", async (c) => (await auth.updateMe(c.sql, c.me, c.body), { ok: true })],
+  "POST /api/me/password": ["user", async (c) => (await auth.changePassword(c.sql, c.me, c.token, c.body), { ok: true })],
+
+  "GET /api/catalog": ["anyone", (c) => workers.catalog(c.sql, c.me)],
+  "GET /api/workers": ["anyone", (c) => workers.searchWorkers(c.sql, c.me, c.query)],
+  "GET /api/worker": ["anyone", (c) => workers.workerDetail(c.sql, c.me, c.query.get("id") ?? "")],
+  "POST /api/favourite": ["customer", async (c) => (await workers.setFavourite(c.sql, c.me, c.body), { ok: true })],
+
+  "GET /api/worker/me": ["worker", (c) => workers.myWorker(c.sql, c.me)],
+  "POST /api/worker/me": ["worker", async (c) => (await workers.saveProfile(c.sql, c.me, c.body), { ok: true })],
+  "POST /api/worker/kyc": ["worker", async (c) => (await workers.checkIdentity(c.sql, c.me, c.body), { ok: true })],
+  "POST /api/worker/submit": ["worker", async (c) => (await workers.submitProfile(c.sql, c.me), { ok: true })],
+  "POST /api/worker/online": ["worker", async (c) => (await workers.setOnline(c.sql, c.me, c.body), { ok: true })],
+  "GET /api/worker/earnings": ["worker", (c) => workers.earnings(c.sql, c.me)],
+
+  "POST /api/files": ["user", (c) => files.upload(c.sql, c.me, c.body)],
+  "POST /api/files/remove": ["user", async (c) => (await files.removeFile(c.sql, c.me, String(c.body.id)), { ok: true })],
+
+  "GET /api/bookings": ["user", (c) => bookings.listBookings(c.sql, c.me)],
+  "POST /api/bookings": ["customer", (c) => bookings.createBooking(c.sql, c.me, c.body)],
+  "GET /api/booking": ["user", (c) => bookings.getBooking(c.sql, c.me, c.query.get("id") ?? "")],
+  "POST /api/booking": ["user", async (c) => {
+    const id = String(c.body.id);
+    const ok = await bookings.act(c.sql, c.me, id, (c.body.action ?? {}) as bookings.Action);
+    return { ok, booking: await bookings.getBooking(c.sql, c.me, id) };
+  }],
+
+  "GET /api/notifications": ["user", (c) => c.sql`
+    select id::int, body, link, seen, to_char(created_at at time zone 'Asia/Kolkata', 'DD Mon, HH24:MI') as "when"
+    from ls_notifications where user_id = ${c.me.id} order by id desc limit 50`],
+  "POST /api/notifications": ["user", async (c) => {
+    await c.sql`update ls_notifications set seen = true where user_id = ${c.me.id} and not seen`;
+    return { ok: true };
+  }],
+
+  "GET /api/admin": ["admin", (c) => admin.read(c.sql, c.query.get("view") ?? "overview")],
+  "POST /api/admin": ["admin", async (c) => (await admin.change(c.sql, c.me, c.body), { ok: true })],
+};
 
 async function health(res: ServerResponse) {
   const sql = db();
   if (!sql) return send(res, 200, { database: "not set up" });
   try {
-    await sql`select 1 from bookings limit 1`;
+    await sql`select 1 from ls_bookings limit 1`;
     send(res, 200, { database: "connected" });
   } catch (err) {
     console.error("Database error:", (err as Error).message);
@@ -42,48 +118,40 @@ async function health(res: ServerResponse) {
   }
 }
 
-async function catalog(res: ServerResponse) {
-  const sql = db();
-  if (!sql) return send(res, 200, { source: "sample" });
-  const workers = await sql`
-    select w.id, w.name, w.rating::float as rating, w.jobs_done as jobs, w.distance_km::float as km, w.eta_min as "etaMin",
-           w.visit_rate as rate, w.experience_years as years, w.languages, w.hours, w.police_checked as "policeChecked",
-           w.available_today as "availableToday", w.about, array[w.lat, w.lng] as pos,
-           array(select category_id from worker_categories c where c.worker_id = w.id order by category_id desc) as categories
-    from workers w order by w.distance_km`;
-  const reviews = await sql`
-    select worker_id as "workerId", author as by, stars, comment as text,
-           to_char(created_at at time zone 'Asia/Kolkata', 'DD Mon YYYY') as "when"
-    from reviews order by created_at desc limit 100`;
-  send(res, 200, { source: "database", workers, reviews });
-}
-
-async function job(req: IncomingMessage, res: ServerResponse, url: URL) {
-  const sql = db();
-  if (req.method === "GET") {
-    if (!sql) return send(res, 200, { source: "sample" });
-    return send(res, 200, { source: "database", job: await snapshot(sql, side(url.searchParams.get("as"))) });
-  }
-  if (!sql) return send(res, 503, { error: "No database is set up." });
-  // A JSON content type cannot be sent by another website without permission.
-  if (!req.headers["content-type"]?.startsWith("application/json")) return send(res, 415, { error: "Send JSON." });
-  const { as, action } = await readJson(req);
-  if (!action) throw new RuleError("Unknown action.");
-  const who = side(as);
-  const ok = await act(sql, who, action);
-  send(res, 200, { source: "database", ok, job: await snapshot(sql, who) });
-}
-
 createServer(async (req, res) => {
   try {
     const url = new URL(req.url ?? "/", "http://localhost");
-    if (url.pathname === "/api/health" && req.method === "GET") return await health(res);
-    if (url.pathname === "/api/catalog" && req.method === "GET") return await catalog(res);
-    if (url.pathname === "/api/job" && (req.method === "GET" || req.method === "POST")) return await job(req, res, url);
-    send(res, 404, { error: "Not found." });
+    if (url.pathname === "/api/health") return await health(res);
+
+    const sql = db();
+    if (!sql) return send(res, 503, { error: "No database is set up. Run: npm run db:connect" });
+    const token = auth.cookieToken(req.headers.cookie);
+
+    const photo = req.method === "GET" && /^\/api\/files\/([0-9a-f-]{36})$/.exec(url.pathname);
+    if (photo) {
+      const f = await files.readFile(sql, await auth.sessionUser(sql, token), photo[1]);
+      res.writeHead(200, {
+        "content-type": f.mime,
+        "content-length": f.data.length,
+        "x-content-type-options": "nosniff",
+        "cache-control": f.private ? "private, max-age=3600" : "public, max-age=86400",
+      });
+      return void res.end(f.data);
+    }
+
+    const route = routes[`${req.method} ${url.pathname}`];
+    if (!route) return send(res, 404, { error: "Not found." });
+    const [who, handler] = route;
+    const me = await auth.sessionUser(sql, token);
+    if (who !== "anyone") {
+      must(me, "Please log in.", 401);
+      must(who === "user" || me.role === who, "Your account cannot do that.", 403);
+    }
+    const body = req.method === "POST" ? await readJson(req, url.pathname === "/api/files" ? 1_000_000 : 20_000) : {};
+    send(res, 200, await handler({ sql, me: me as User, token, query: url.searchParams, body, res }));
   } catch (err) {
-    if (err instanceof RuleError) return send(res, 409, { error: err.message });
-    console.error("Database error:", (err as Error).message);
-    send(res, 503, { error: code(err) === "42P01" ? "The database has no tables yet. Run: npm run db:setup" : "The database could not be reached." });
+    if (err instanceof RuleError) return send(res, err.status, { error: err.message });
+    console.error("Server error:", (err as Error).message);
+    send(res, 503, { error: code(err) === "42P01" ? "The database has no tables yet. Run: npm run db:setup" : "Something went wrong. Please try again." });
   }
 }).listen(port, host, () => console.log(`API ready on http://${host}:${port}`));

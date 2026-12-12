@@ -1,5 +1,5 @@
 ---
-name: SevaLink Bento
+name: LabourSathi Bento
 colors:
   ink: "#000000"
   ink-muted: "#5a5e52"
@@ -28,9 +28,9 @@ rounded:
   pill: 9999px
 ---
 
-# SevaLink design system
+# LabourSathi design system
 
-Adapted from the "Bento" style reference (styles.refero.design) that the owner chose on 11 Dec 2026. It replaces the earlier marigold ride-app look. Tokens live in `app/globals.css`; shared parts in `components/ui.tsx`.
+Adapted from the "Bento" style reference (styles.refero.design) that the owner chose on 11 Dec 2026. It replaces the earlier marigold ride-app look. The product was renamed from SevaLink to LabourSathi on 12 Dec 2026 and the look was kept at the owner's request. Tokens live in `app/globals.css`; shared parts in `components/ui.tsx`.
 
 ## Rules
 
@@ -53,7 +53,7 @@ The 6-digit completion code: white outlined tiles on a cobalt deep card, arrivin
 
 ## Plain words
 
-Write for someone who has never used a booking app. Short sentences, one action at a time, everyday words ("first half", not "advance"; "price agreed", not "locked"). Every job screen starts with the lavender "what to do now" card (`components/next-step.tsx`): step number, one title, one instruction, a Listen button and a link to `/help`. Service tiles carry examples under the name.
+Write for someone who has never used a booking app. Short sentences, one action at a time, everyday words ("first half", not "advance"; "price agreed", not "locked"). Every job screen starts with the lavender "what to do now" card (`components/status-guide.tsx`): step number, one title, one instruction, a Listen button and a link to `/help`. Service tiles carry examples under the name.
 
 ## Scroll motion
 

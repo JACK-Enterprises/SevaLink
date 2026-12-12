@@ -1,42 +1,34 @@
 "use client";
 
-import { AdminTitle, Table } from "@/components/admin";
-import { Button, Tag } from "@/components/ui";
+import { AdminTitle, Small, Table, Waiting, useAdmin } from "@/components/admin";
+import { ErrorNote, Tag } from "@/components/ui";
 import { inr } from "@shared/money";
 
-const ledger = [
-  ["11 Dec 14:02", "SL-2041", "Advance", 404, "Held"],
-  ["11 Dec 12:48", "SL-2038", "Advance", 455, "Held"],
-  ["10 Dec 18:31", "SL-2033", "Payout", 594, "Sent"],
-  ["10 Dec 17:55", "SL-2033", "Final", 303, "Captured"],
-  ["10 Dec 11:20", "SL-2035", "Advance", 1212, "Frozen"],
-  ["8 Dec 19:04", "SL-2021", "Payout", 1188, "Retrying"],
-  ["8 Dec 09:12", "SL-2019", "Refund", 606, "Sent"],
-] as const;
+type Row = { id: number; booking: string; kind: string; amount: number; feeCustomer: number; feeWorker: number; method: string; status: string; reference: string; when: string };
 
-function exportCsv() {
-  const csv = ["time,booking,type,amount_inr,status", ...ledger.map((r) => r.join(","))].join("\n");
-  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
-  const a = Object.assign(document.createElement("a"), { href: url, download: "sevalink-ledger.csv" });
-  a.click();
-  URL.revokeObjectURL(url);
-}
+const kinds: Record<string, string> = { advance: "First half", final: "Second half", payout: "Worker payout", refund: "Refund" };
 
 export default function Payments() {
+  const admin = useAdmin<Row[]>("payments");
   return (
     <>
-      <AdminTitle title="Payment ledger"><Button variant="line" onClick={exportCsv}>Export CSV</Button></AdminTitle>
-      <p className="text-ink-2">Entries are never edited; a correction is a new reversing row. Sample data.</p>
-      <Table
-        caption="Payment ledger"
-        head={["Time", "Booking", "Type", "Status", "Amount"]}
-        numeric={[4]}
-        rows={ledger.map(([t, b, k, v, s]) => [
-          t, b, k,
-          <Tag key="s" tone={s === "Sent" || s === "Captured" ? "good" : s === "Held" ? "warn" : "bad"}>{s}</Tag>,
-          inr(v),
-        ])}
-      />
+      <AdminTitle title="Payments and refunds"><p className="text-ink-2">Test payments only</p></AdminTitle>
+      {!admin.data ? <Waiting error={admin.error} /> : (
+        <>
+          {admin.error && <ErrorNote>{admin.error}</ErrorNote>}
+          <Table caption="Payment transactions" head={["Booking", "Date", "Type", "Method", "Amount", "Customer 1%", "Worker 1%", "Status"]} numeric={[4, 5, 6]} empty="No payments yet."
+            rows={admin.data.map((p) => [
+              <span key="b"><b>{p.booking}</b><span className="block text-xs text-ink-2">{p.reference}</span></span>,
+              p.when, kinds[p.kind], p.method || "-", inr(p.amount),
+              p.kind === "payout" ? inr(p.feeCustomer) : "-", p.kind === "payout" ? inr(p.feeWorker) : "-",
+              p.kind === "refund" && p.status === "processing" ? (
+                <Small key="s" variant="brand" disabled={admin.busy} onClick={() => admin.change({ type: "refundDone", paymentId: p.id })}>Mark processed</Small>
+              ) : (
+                <Tag key="s" tone={p.status === "queued" ? "warn" : "good"}>{p.status}</Tag>
+              ),
+            ])} />
+        </>
+      )}
     </>
   );
 }

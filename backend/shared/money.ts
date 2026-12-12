@@ -1,7 +1,7 @@
 export const inr = (n: number) =>
   new Intl.NumberFormat("en-IN", { style: "currency", currency: "INR", maximumFractionDigits: 0 }).format(n);
 
-/** 1% from the client on top, 1% from the worker's payout, paid in two halves. */
+/** 1% from the customer on top, 1% from the worker's payout, paid in two halves. */
 export function split(price: number) {
   const fee = Math.round(price * 0.01);
   const firstHalf = Math.round(price / 2);

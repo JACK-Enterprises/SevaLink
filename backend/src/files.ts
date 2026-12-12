@@ -1,0 +1,56 @@
+// Photos: profile, past work, and pictures of the problem. Kept in the database for now.
+import type { Sql } from "./db.ts";
+import { must, text, type Body } from "./rules.ts";
+import type { User } from "../shared/types.ts";
+
+const MAX = 700_000; // bytes, after the screen has shrunk the picture
+
+function readImage(data: unknown) {
+  must(typeof data === "string", "Choose a photo.");
+  const bytes = Buffer.from(data, "base64");
+  must(bytes.length > 100 && bytes.length <= MAX, "That photo is too large.");
+  // Trust the file's first bytes, not what the browser says it is.
+  const mime = bytes[0] === 0xff && bytes[1] === 0xd8 ? "image/jpeg" : bytes.subarray(1, 4).toString() === "PNG" ? "image/png" : "";
+  must(mime, "Use a JPG or PNG photo.");
+  return { bytes, mime };
+}
+
+export async function upload(sql: Sql, me: User, body: Body) {
+  const kind = body.kind === "portfolio" || body.kind === "booking" ? body.kind : "photo";
+  const { bytes, mime } = readImage(body.data);
+  const caption = text(body.caption, 80, "a caption", false);
+  const bookingId = kind === "booking" ? text(body.bookingId, 20, "the booking") : null;
+
+  if (kind === "portfolio") {
+    must(me.role === "worker", "Only workers add work photos.", 403);
+    const [c] = await sql`select count(*)::int as n from ls_files where owner_id = ${me.id} and kind = 'portfolio'`;
+    must(c.n < 12, "You can keep 12 work photos. Remove one first.");
+  }
+  if (kind === "booking") {
+    const [b] = await sql`select 1 from ls_bookings where id = ${bookingId} and customer_id = ${me.id}`;
+    must(b, "That booking was not found.", 404);
+    const [c] = await sql`select count(*)::int as n from ls_files where booking_id = ${bookingId}`;
+    must(c.n < 4, "Up to 4 photos for one booking.");
+  }
+  const [file] = await sql`
+    insert into ls_files (owner_id, kind, booking_id, caption, mime, data)
+    values (${me.id}, ${kind}, ${bookingId}, ${caption}, ${mime}, ${bytes}) returning id`;
+  if (kind === "photo") {
+    await sql`update ls_users set photo_id = ${file.id} where id = ${me.id}`;
+    await sql`delete from ls_files where owner_id = ${me.id} and kind = 'photo' and id <> ${file.id}`;
+  }
+  return { id: file.id as string };
+}
+
+export const removeFile = (sql: Sql, me: User, id: string) =>
+  sql`delete from ls_files where id::text = ${id} and owner_id = ${me.id} and kind = 'portfolio'`;
+
+/** Profile and work photos are public. Booking photos are only for the two people and the admin. */
+export async function readFile(sql: Sql, me: User | null, id: string) {
+  const [f] = await sql`
+    select f.kind, f.mime, f.data, b.customer_id, b.worker_id from ls_files f
+    left join ls_bookings b on b.id = f.booking_id where f.id::text = ${id}`;
+  const allowed = f && (f.kind !== "booking" || (me && (me.role === "admin" || me.id === f.customer_id || me.id === f.worker_id)));
+  must(allowed, "Photo not found.", 404);
+  return { mime: f.mime as string, data: f.data as Buffer, private: f.kind === "booking" };
+}

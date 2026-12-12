@@ -1,12 +1,15 @@
+"use client";
+
 import Link from "next/link";
 import { ArrowRight, BadgeCheck, IndianRupee, KeyRound, MessagesSquare, Siren } from "lucide-react";
 import { Logo } from "@/components/brand";
 import { Reveal } from "@/components/reveal";
 import { ButtonLink, cx } from "@/components/ui";
-import { categories } from "@/lib/data";
+import { iconFor, tileFor } from "@/lib/look";
+import { useSession, homeFor } from "@/lib/session";
 
 const steps = [
-  { icon: BadgeCheck, title: "Pick a worker", text: "See who is near you on the map. Every worker has shown their ID.", look: "bg-lavender", span: "lg:col-span-5" },
+  { icon: BadgeCheck, title: "Pick a worker", text: "See who is near you on the map. An admin approves every worker.", look: "bg-lavender", span: "lg:col-span-5" },
   { icon: MessagesSquare, title: "Agree on a price", text: "Chat and bargain. Once you both say yes, the price stays the same.", look: "bg-cobalt-deep text-white", span: "lg:col-span-7" },
   { icon: IndianRupee, title: "Pay half to start", text: "A licensed payment company keeps your money safe. The worker does not get it yet.", look: "bg-mustard", span: "lg:col-span-7" },
   { icon: KeyRound, title: "Happy? Give your code", text: "Check the work, pay the rest, then tell the worker your 6 numbers.", look: "bg-forest text-white", span: "lg:col-span-5" },
@@ -19,11 +22,12 @@ const faq = [
 ];
 
 export default function Landing() {
+  const { me, categories } = useSession();
   return (
     <div className="overflow-x-clip">
       <div className="scroll-progress" aria-hidden />
       <p className="border-b-2 border-ink bg-brand-tint px-4 py-2 text-center text-sm font-medium">
-        Demo build with sample data. <Link href="/screens" className="font-bold underline underline-offset-4">See every screen</Link>
+        Test version: payments, SMS codes and ID checks are simulated.
       </p>
 
       <section className="bg-brand">
@@ -36,17 +40,18 @@ export default function Landing() {
               <a href="#workers" className="hover:underline">For workers</a>
               <Link href="/help" className="hover:underline">Help</Link>
             </nav>
-            <ButtonLink href="/login">Log in</ButtonLink>
+            <ButtonLink href={me ? homeFor(me.role) : "/login"}>{me ? "My screens" : "Log in"}</ButtonLink>
           </header>
         </div>
 
         <div className="mx-auto grid max-w-[1200px] gap-12 px-4 py-14 lg:grid-cols-2 lg:items-center lg:py-20">
           <div>
+            <p className="mb-3 text-xl font-extrabold">Find Work. Find Workers.</p>
             <h1 className="text-[3.4rem] leading-none font-extrabold tracking-[-0.043em] sm:text-7xl lg:text-[5rem]">Home help nearby, at your price.</h1>
             <p className="mt-6 max-w-md text-xl">Something broken, or need cleaning? Pick a worker near you, agree the price, and pay safely.</p>
             <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-              <ButtonLink href="/client" variant="ink" size="lg">Book a worker <ArrowRight aria-hidden className="size-5" /></ButtonLink>
-              <ButtonLink href="/login?role=worker" variant="line" size="lg">I want work</ButtonLink>
+              <ButtonLink href="/customer" variant="ink" size="lg">Book a worker <ArrowRight aria-hidden className="size-5" /></ButtonLink>
+              <ButtonLink href="/register?role=worker" variant="line" size="lg">I want work</ButtonLink>
             </div>
             <Link href="/help" className="mt-4 inline-block py-2 font-bold underline underline-offset-4">New here? See how it works</Link>
           </div>
@@ -76,17 +81,20 @@ export default function Landing() {
         <div className="mx-auto max-w-[1200px] px-4 py-16 lg:py-20">
           <h2 className="text-4xl leading-[1.06] font-extrabold tracking-[-0.043em] sm:text-[3.2rem]">What needs fixing?</h2>
           <ul className="mt-8 grid grid-cols-2 gap-4 md:grid-cols-3">
-            {categories.map((c, i) => (
-              <li key={c.id}><Reveal from="pop" delay={(i % 3) * 90}>
-                <Link href={`/client/search?c=${c.id}`} className={cx("flex h-40 flex-col justify-between rounded-card border-2 border-ink p-5 transition-transform hover:-translate-y-0.5", c.tile)}>
-                  <c.icon aria-hidden className="size-9" />
-                  <span>
-                    <span className="block text-2xl font-extrabold tracking-[-0.024em]">{c.name}</span>
-                    <span className="tabular block text-sm font-medium">{c.hint} · from ₹{c.min}</span>
-                  </span>
-                </Link>
-              </Reveal></li>
-            ))}
+            {categories.map((c, i) => {
+              const Icon = iconFor(c.icon);
+              return (
+                <li key={c.id}><Reveal from="pop" delay={(i % 3) * 90}>
+                  <Link href={`/customer/search?c=${c.id}`} className={cx("flex h-40 flex-col justify-between rounded-card border-2 border-ink p-4 transition-transform [overflow-wrap:anywhere] hover:-translate-y-0.5 sm:p-5", tileFor(i))}>
+                    <Icon aria-hidden className="size-9" />
+                    <span>
+                      <span className="block text-xl leading-tight font-extrabold tracking-[-0.024em] sm:text-2xl">{c.name}</span>
+                      <span className="block text-sm font-medium">{c.hint}</span>
+                    </span>
+                  </Link>
+                </Reveal></li>
+              );
+            })}
           </ul>
         </div>
       </section>
@@ -130,8 +138,8 @@ export default function Landing() {
         <div className="mx-auto grid max-w-[1200px] gap-10 px-4 py-16 lg:grid-cols-2 lg:items-center lg:py-20">
           <div>
             <h2 className="text-4xl leading-[1.06] font-extrabold tracking-[-0.043em] text-brand sm:text-[3.2rem]">Keep 99 of every 100 rupees</h2>
-            <p className="mt-4 max-w-md text-lg">SevaLink takes 1% from you and 1% from the client on a completed job. No lead fees, no daily charge.</p>
-            <ButtonLink href="/login?role=worker" size="lg" className="mt-8">Join as a worker</ButtonLink>
+            <p className="mt-4 max-w-md text-lg">LabourSathi takes 1% from you and 1% from the customer on a completed job. No lead fees, no daily charge.</p>
+            <ButtonLink href="/register?role=worker" size="lg" className="mt-8">Join as a worker</ButtonLink>
           </div>
           <Reveal from="pop">
           <div className="grid grid-cols-2 gap-4 text-ink">
@@ -142,11 +150,11 @@ export default function Landing() {
             </div>
             <div className="rounded-card border-2 border-ink bg-lavender p-5">
               <BadgeCheck aria-hidden className="size-8" />
-              <p className="mt-4 font-bold">ID and selfie checks for both sides</p>
+              <p className="mt-4 font-bold">ID check and admin approval for workers</p>
             </div>
             <div className="rounded-card border-2 border-ink bg-brand p-5">
               <Siren aria-hidden className="size-8" />
-              <p className="mt-4 font-bold">Hidden numbers and an SOS button</p>
+              <p className="mt-4 font-bold">Phone numbers stay hidden</p>
             </div>
           </div>
           </Reveal>
@@ -154,10 +162,10 @@ export default function Landing() {
       </section>
 
       <footer className="mx-auto flex max-w-[1200px] flex-wrap items-center justify-between gap-4 px-4 py-10">
-        <p className="text-sm text-ink-2">SevaLink demo. Names, prices and ratings are sample data; no payments are taken.</p>
+        <p className="text-sm text-ink-2">LabourSathi test version. No real payments are taken.</p>
         <div className="flex gap-2">
-          <ButtonLink href="/screens" variant="line" size="sm">All screens</ButtonLink>
-          <ButtonLink href="/admin" variant="line" size="sm">Admin panel</ButtonLink>
+          <ButtonLink href="/help" variant="line" size="sm">Help</ButtonLink>
+          <ButtonLink href="/login" variant="line" size="sm">Log in</ButtonLink>
         </div>
       </footer>
     </div>

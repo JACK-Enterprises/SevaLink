@@ -1,8 +1,9 @@
 // The database connection.
 import postgres from "postgres";
 
-type Sql = ReturnType<typeof postgres>;
-const store = globalThis as unknown as { sevalinkSql?: Sql };
+export type Sql = ReturnType<typeof postgres>;
+export type Tx = postgres.TransactionSql;
+const store = globalThis as unknown as { laboursathiSql?: Sql };
 
 function settings() {
   const url = process.env.DATABASE_URL;
@@ -12,19 +13,20 @@ function settings() {
   return password ? { url, password, local: ["localhost", "127.0.0.1"].includes(parsed.hostname) } : null;
 }
 
-/** null means no database is set up, and the app runs on sample data. */
+/** null means no database is set up. */
 export function db(): Sql | null {
   const s = settings();
   if (!s) return null;
-  store.sevalinkSql ??= postgres(s.url, {
+  store.laboursathiSql ??= postgres(s.url, {
     password: s.password,
     ssl: s.local ? false : "require",
     max: Number(process.env.DATABASE_POOL) || 5,
     prepare: false, // required by Supabase's connection pooler
     connect_timeout: 10,
+    onnotice: () => {},
   });
-  return store.sevalinkSql;
+  return store.laboursathiSql;
 }
 
-/** Key for deriving completion codes, so codes are never stored. */
-export const otpSecret = () => process.env.OTP_SECRET || settings()?.password || "";
+/** Key for completion codes and for hiding bank details. */
+export const appSecret = () => process.env.APP_SECRET || process.env.OTP_SECRET || settings()?.password || "";

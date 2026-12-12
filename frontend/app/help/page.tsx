@@ -17,12 +17,12 @@ export default function Help() {
 }
 
 const guides = {
-  client: {
+  customer: {
     tab: "I need help at home",
-    start: ["/client", "Find a worker"],
+    start: ["/customer", "Find a worker"],
     steps: [
-      { icon: Search, title: "Choose what is broken", text: "Tap a picture: electrician, plumber, maid and more." },
-      { icon: MessagesSquare, title: "Talk about the price", text: "Chat with the worker. Say yes to their price, or ask for your own." },
+      { icon: Search, title: "Choose what is broken", text: "Tap a picture: electrician, plumber, cleaning and more." },
+      { icon: MessagesSquare, title: "Send a request", text: "Pick a worker. Book at their price, or offer your own. Wait for them to accept." },
       { icon: IndianRupee, title: "Pay half", text: "Your money is kept safe. The worker does not get it yet." },
       { icon: Hammer, title: "The worker does the job", text: "Look at the work. If it is good, pay the other half." },
       { icon: KeyRound, title: "Tell the worker your code", text: "You get 6 numbers. Say them only when you are happy. Then the worker is paid." },
@@ -31,14 +31,14 @@ const guides = {
   },
   worker: {
     tab: "I want work",
-    start: ["/worker", "Open the worker app"],
+    start: ["/worker", "Open the worker screens"],
     steps: [
-      { icon: Power, title: "Switch yourself on", text: "Turn on the big switch when you are ready to work." },
-      { icon: MessagesSquare, title: "Agree on a price", text: "A person near you sends a job. Chat and agree on the money." },
+      { icon: Power, title: "Finish your profile", text: "Add your photo, prices and ID. An admin checks it. Then switch yourself on." },
+      { icon: MessagesSquare, title: "Agree on a price", text: "A person near you sends a request. Accept it, or send your own price." },
       { icon: IndianRupee, title: "Wait for the first half", text: "Leave home only after the app says the first half is paid." },
       { icon: MapPin, title: "Go and do the work", text: "Tap I have arrived. Finish the job. Tap Work complete." },
       { icon: KeyRound, title: "Ask for the code", text: "The person pays the rest and tells you 6 numbers. Type them in the app." },
-      { icon: HandCoins, title: "Get your money", text: "It goes to your bank or UPI. SevaLink keeps only 1 rupee of every 100." },
+      { icon: HandCoins, title: "Get your money", text: "It goes to your bank or UPI. LabourSathi keeps only 1 rupee of every 100." },
     ],
   },
 } as const;
@@ -47,21 +47,21 @@ const looks = ["bg-brand", "bg-lavender", "bg-mustard", "bg-white", "bg-cobalt-d
 
 const questions = [
   ["What is the 6-number code?", "It is your proof that the job is done. The worker gets paid only after typing it. Never share it before the work is finished."],
-  ["The work is bad. What do I do?", "Do not give the code. Tap Something is wrong on your job screen. Your money stays on hold while support checks."],
-  ["Can I pay the worker in cash?", "Please do not. If you pay outside the app, SevaLink cannot protect your money."],
-  ["Will the worker see my phone number?", "No. Chat and calls go through SevaLink."],
-  ["I feel unsafe.", "Call 112 for police help. On your job screen, the SOS button tells your emergency contact where you are."],
+  ["The work is bad. What do I do?", "Do not give the code. Tap Report a problem on your booking screen. Your money stays on hold while support checks."],
+  ["Can I pay the worker in cash?", "Please do not. If you pay outside the app, LabourSathi cannot protect your money."],
+  ["Will the worker see my phone number?", "No. You talk in the app chat."],
+  ["I feel unsafe.", "Call 112 for police help."],
 ];
 
 const words = [
   ["Offer", "The price one person asks for."],
   ["First half, second half", "You pay in two parts: one before the work, one after."],
   ["Kept safe", "A licensed payment company holds the money until the job is done."],
-  ["ID check", "We look at a government ID and a photo, so everyone is a real person."],
+  ["ID check", "Workers show a government ID and an admin approves them."],
 ];
 
 function Guide() {
-  const [who, setWho] = useState<"client" | "worker">(useSearchParams().get("for") === "worker" ? "worker" : "client");
+  const [who, setWho] = useState<"customer" | "worker">(useSearchParams().get("for") === "worker" ? "worker" : "customer");
   const g = guides[who];
 
   return (
@@ -72,11 +72,11 @@ function Guide() {
         <ButtonLink href={g.start[0]} variant="line" size="sm">Close help</ButtonLink>
       </header>
 
-      <h1 className="mt-8 text-[2.75rem] leading-none font-extrabold tracking-[-0.043em] sm:text-6xl">How SevaLink works</h1>
+      <h1 className="mt-8 text-[2.75rem] leading-none font-extrabold tracking-[-0.043em] sm:text-6xl">How LabourSathi works</h1>
       <p className="mt-3 text-lg">Short and simple. Tap Listen to hear it.</p>
 
       <div className="mt-6 grid grid-cols-2 gap-2">
-        {(["client", "worker"] as const).map((k) => (
+        {(["customer", "worker"] as const).map((k) => (
           <button key={k} type="button" aria-pressed={who === k} onClick={() => setWho(k)} className={cx("min-h-14 rounded-full border-2 border-ink px-3 font-extrabold", who === k ? "bg-ink text-white" : "bg-white")}>
             {guides[k].tab}
           </button>

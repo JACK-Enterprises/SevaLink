@@ -1,5 +1,5 @@
 {
-  "name": "sevalink",
+  "name": "laboursathi",
   "version": "0.1.0",
   "private": true,
   "workspaces": [
@@ -13,7 +13,9 @@
     "typecheck": "npm run typecheck --workspaces",
     "db:setup": "npm run db:setup -w backend",
     "db:connect": "npm run db:connect -w backend",
-    "test": "node backend/scripts/test-api.mjs"
+    "test": "node backend/scripts/test-api.mjs",
+    "db:sample": "npm run db:sample -w backend",
+    "admin:create": "npm run admin:create -w backend"
   },
   "devDependencies": {
     "concurrently": "^10.1.0"

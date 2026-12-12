@@ -1,0 +1,110 @@
+"use client";
+
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
+import { CircleHelp, MapPin, Search, Siren } from "lucide-react";
+import { Logo } from "@/components/brand";
+import { BookingItem } from "@/components/booking-list";
+import { LiveMap } from "@/components/map";
+import { Reveal } from "@/components/reveal";
+import { BellLink } from "@/components/shell";
+import { ButtonLink, Card, ErrorNote, Loading, cx } from "@/components/ui";
+import { WorkerRow } from "@/components/worker-row";
+import { useLoad } from "@/lib/api";
+import { fromPrice } from "@/lib/format";
+import { iconFor, tileFor } from "@/lib/look";
+import { useSession } from "@/lib/session";
+import { isOpen, type BookingRow, type WorkerCard } from "@shared/types";
+
+const fallback: [number, number] = [13.0418, 80.2341]; // Chennai, until we know where you are
+
+export default function CustomerHome() {
+  const router = useRouter();
+  const { me, categories, announcements } = useSession();
+  const [cat, setCat] = useState("");
+  const [picked, setPicked] = useState<string>();
+  const workers = useLoad<WorkerCard[]>(`workers?cat=${cat}&me=${me?.id ?? ""}`, 20000);
+  const bookings = useLoad<BookingRow[]>(me?.role === "customer" ? "bookings" : null, 10000);
+  const list = workers.data ?? [];
+  const home = me?.lat != null ? ([me.lat, me.lng] as [number, number]) : fallback;
+  const shown = [...list].sort((a, b) => Number(b.id === picked) - Number(a.id === picked)).slice(0, 8);
+  const active = bookings.data?.filter((b) => isOpen(b.state)).slice(0, 2) ?? [];
+
+  return (
+    <div className="flex flex-1 flex-col lg:grid lg:h-[calc(100dvh-5.5rem)] lg:flex-none lg:grid-cols-[28rem_1fr]">
+      <div className="relative h-[38dvh] min-h-60 lg:order-2 lg:h-full">
+        <LiveMap center={home} pins={list.flatMap((w) => (w.pos ? [{ id: w.id, pos: w.pos, label: fromPrice(w.rates, cat)?.amount ?? "" }] : []))} selected={picked} onSelect={setPicked} />
+        <div className="pointer-events-none absolute inset-x-3 top-3 z-[1000] flex items-center justify-between gap-2 lg:hidden">
+          <span className="pointer-events-auto rounded-full border-2 border-ink bg-white py-1.5 pr-4 pl-2"><Logo href="/customer" size={26} /></span>
+          <span className="pointer-events-auto flex gap-2">
+            <BellLink />
+            <Link href="/help" aria-label="Help" className="grid size-11 place-items-center rounded-full border-2 border-ink bg-white"><CircleHelp aria-hidden className="size-5" /></Link>
+          </span>
+        </div>
+      </div>
+
+      <div className="relative z-[1000] -mt-5 flex-1 space-y-4 rounded-t-[32px] border-t-2 border-ink bg-ground p-4 lg:order-1 lg:mt-0 lg:min-h-0 lg:overflow-y-auto lg:rounded-none lg:border-t-0 lg:border-r-2 lg:p-5">
+        <p className="flex items-center gap-2">
+          <MapPin aria-hidden className="size-5 shrink-0" />
+          <span className="min-w-0 flex-1 truncate">{me ? <><b>{me.address}</b> · {me.city}</> : "Log in to see workers near your home"}</span>
+          <Link href={me ? "/customer/account" : "/login"} className="py-1 text-sm font-semibold underline underline-offset-4">{me ? "Change" : "Log in"}</Link>
+        </p>
+
+        {announcements.map((a) => (
+          <Card key={a.id} className="bg-lavender p-4">
+            <p className="font-extrabold">{a.title}</p>
+            {a.body && <p className="text-sm">{a.body}</p>}
+          </Card>
+        ))}
+
+        {active.map((b) => <BookingItem key={b.id} b={b} side="customer" />)}
+
+        <form role="search" onSubmit={(e) => { e.preventDefault(); const q = new FormData(e.currentTarget).get("q"); router.push(`/customer/search?q=${encodeURIComponent(String(q))}`); }}>
+          <label className="flex h-14 items-center gap-3 rounded-lg border-2 border-ink bg-white px-4 focus-within:outline-3 focus-within:outline-offset-2 focus-within:outline-brand">
+            <Search aria-hidden className="size-5" />
+            <span className="sr-only">Search for a service or worker</span>
+            <input name="q" placeholder="What needs fixing?" className="min-w-0 flex-1 bg-transparent text-lg font-semibold focus:outline-none" />
+          </label>
+        </form>
+
+        <h2 className="text-xl font-extrabold">What do you need help with?</h2>
+        <div role="group" aria-label="Filter by service" className="grid grid-cols-3 gap-2">
+          {categories.map((c, i) => {
+            const Icon = iconFor(c.icon);
+            return (
+              <button key={c.id} type="button" aria-pressed={cat === c.id} onClick={() => { setCat(cat === c.id ? "" : c.id); setPicked(undefined); }}
+                className={cx("flex min-h-28 flex-col items-start justify-between gap-2 rounded-control border-2 border-ink p-2 text-left text-[0.8rem] font-bold [overflow-wrap:anywhere]", tileFor(i), cat === c.id && "outline-4 outline-offset-2 outline-ink", cat && cat !== c.id && "opacity-60")}>
+                <Icon aria-hidden className="size-6" />
+                <span className="leading-tight">{c.name}<span className="block text-[0.72rem] leading-tight font-medium">{c.hint}</span></span>
+              </button>
+            );
+          })}
+        </div>
+
+        <ButtonLink href={`/customer/search?now=1${cat ? `&c=${cat}` : ""}&sos=1`} variant="danger" block>
+          <Siren aria-hidden className="size-4.5" /> Emergency: who can come now?
+        </ButtonLink>
+
+        <div className="flex items-baseline justify-between">
+          <h1 className="text-xl font-extrabold">Workers for you</h1>
+          <Link href={cat ? `/customer/search?c=${cat}` : "/customer/search"} className="py-1 font-semibold underline underline-offset-4">See all</Link>
+        </div>
+
+        {workers.error && <ErrorNote>{workers.error}</ErrorNote>}
+        {!workers.data ? (
+          !workers.error && <Loading />
+        ) : shown.length ? (
+          <ul className="space-y-2">
+            {shown.map((w) => <li key={w.id}><Reveal><WorkerRow w={w} category={cat} selected={w.id === picked} /></Reveal></li>)}
+          </ul>
+        ) : (
+          <Card>
+            <p className="font-bold">No approved workers yet{cat ? " for this service" : ""}.</p>
+            <p className="text-ink-2">Try another service, or check again later.</p>
+          </Card>
+        )}
+      </div>
+    </div>
+  );
+}

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import type { Stage } from "@shared/types";
 import { BadgeCheck, ShieldCheck, Star } from "lucide-react";
 
 export const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
@@ -49,7 +50,10 @@ export function Tag({ tone = "neutral", children }: { tone?: keyof typeof tones;
 
 const avatarTones = ["#d2e823", "#e9c0e9", "#d6a337", "#ebffc5", "#e8efd6", "#ffffff"];
 
-export function Avatar({ name, size = 48 }: { name: string; size?: number }) {
+export function Avatar({ name, photoId, size = 48 }: { name: string; photoId?: string | null; size?: number }) {
+  if (photoId)
+    // eslint-disable-next-line @next/next/no-img-element
+    return <img src={`/api/files/${photoId}`} alt="" width={size} height={size} className="shrink-0 rounded-full border-2 border-ink object-cover" style={{ width: size, height: size }} />;
   const initials = name.split(" ").map((w) => w[0]).slice(0, 2).join("");
   const tone = avatarTones[(name.charCodeAt(0) + name.length) % avatarTones.length];
   return (
@@ -59,13 +63,14 @@ export function Avatar({ name, size = 48 }: { name: string; size?: number }) {
   );
 }
 
-export function Rating({ value, jobs }: { value: number; jobs?: number }) {
+export function Rating({ value, count }: { value: number; count?: number }) {
+  if (count === 0) return <span className="text-sm font-semibold text-ink-2">New</span>;
   return (
     <span className="tabular inline-flex items-center gap-1 text-sm">
       <Star aria-hidden className="size-4 fill-mustard text-ink" />
       <b>{value.toFixed(1)}</b>
       <span className="sr-only">stars</span>
-      {jobs !== undefined && <span className="text-ink-2">· {jobs} jobs</span>}
+      {count !== undefined && <span className="text-ink-2">· {count} {count === 1 ? "rating" : "ratings"}</span>}
     </span>
   );
 }
@@ -111,3 +116,13 @@ export function Row({ label, value, strong }: { label: React.ReactNode; value: R
     </div>
   );
 }
+
+export const stageTone = (s: Stage) => (s === "completed" ? "good" : s === "disputed" || s === "rejected" || s === "cancelled" ? "bad" : "warn");
+
+export const ErrorNote = ({ children }: { children: React.ReactNode }) => (
+  <p role="alert" className="rounded-control border-2 border-ink bg-bad-tint p-3 font-bold text-bad">{children}</p>
+);
+
+export const Loading = () => (
+  <p role="status" className="animate-pulse rounded-card border-2 border-ink bg-white p-5 font-semibold text-ink-2">Loading…</p>
+);

@@ -1,15 +1,19 @@
 {
-  "name": "sevalink-backend",
+  "name": "laboursathi-backend",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "engines": { "node": ">=24" },
+  "engines": {
+    "node": ">=24"
+  },
   "scripts": {
     "dev": "node --env-file-if-exists=.env.local --watch src/server.ts",
     "start": "node --env-file-if-exists=.env.local src/server.ts",
     "typecheck": "tsc --noEmit",
     "db:setup": "node --env-file=.env.local scripts/db-setup.mjs",
-    "db:connect": "node scripts/db-connect.mjs"
+    "db:connect": "node scripts/db-connect.mjs",
+    "db:sample": "node --env-file=.env.local scripts/sample.mjs",
+    "admin:create": "node --env-file=.env.local scripts/admin.mjs"
   },
   "dependencies": {
     "postgres": "^4.3.0"

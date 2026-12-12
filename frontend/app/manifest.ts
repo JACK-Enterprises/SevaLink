@@ -6,10 +6,10 @@ const base = process.env.NEXT_PUBLIC_BASE_PATH ?? "";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
-    name: "SevaLink",
-    short_name: "SevaLink",
-    description: "Trusted home help nearby",
-    start_url: `${base}/client`,
+    name: "LabourSathi",
+    short_name: "LabourSathi",
+    description: "Find Work. Find Workers.",
+    start_url: `${base}/customer`,
     display: "standalone",
     background_color: "#ffffff",
     theme_color: "#d2e823",

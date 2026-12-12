@@ -51,7 +51,7 @@ export default function MapView({ center, pins, selected, onSelect, route }: {
     <MapContainer center={center} zoom={14} zoomControl={false} className="h-full w-full">
       <TileLayer url="https://tile.openstreetmap.org/{z}/{x}/{y}.png" attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>' />
       {route && <Polyline positions={route} pathOptions={{ color: "#000", weight: 4, dashArray: "2 10", lineCap: "round" }} />}
-      <Marker position={center} icon={homeIcon} title="Your location" />
+      <Marker position={center} icon={homeIcon} title="Location" />
       {pins.map((p) => (
         <Marker key={p.id} position={p.pos} icon={pinIcon(p.label, p.id === selected)} title={`${p.label} worker`} eventHandlers={{ click: () => onSelect?.(p.id) }} />
       ))}

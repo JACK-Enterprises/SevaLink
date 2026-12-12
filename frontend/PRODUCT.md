@@ -8,51 +8,45 @@ web
 
 ## Stack
 
-Delegated: Next.js (App Router) + TypeScript + Tailwind CSS, installable PWA. Admin panel lives in the same web project. Matches section 12 of the development plan. Frontend only for now, with local demo data.
+Next.js (App Router) + TypeScript + Tailwind CSS, with a Node API and PostgreSQL (Supabase). Customer, worker and admin screens live in one web project. The requirements also ask for an Android app (Flutter) and Firebase; on 12 Dec 2026 the owner chose to build the web app on the current database first.
 
 ## Users
 
-- Client: someone at home in an Indian city who needs an electrician, plumber, maid, carpenter, painter or AC repair, on a mid-range or low-end Android phone.
-- Worker: a skilled tradesperson who gets jobs on their phone, often outdoors, who may prefer Hindi or a local language.
-- Admin: the operator (super admin, KYC reviewer, support agent, finance admin) working at a desktop.
+- Customer: someone at home in an Indian city who needs an electrician, plumber, carpenter, painter, cleaner or other help, often on a mid-range or low-end Android phone.
+- Worker: a skilled or general worker who gets jobs on their phone, often outdoors, who may prefer Tamil or another local language.
+- Admin: the operator at a desktop who approves workers, settles problems and watches payments.
 
 ## Product Purpose
 
-Clients find nearby verified workers, bargain a price in chat, pay 50% in advance into escrow, and pay the rest before an OTP-confirmed job completion. Success is a paid job that completes without a dispute, and repeat bookings.
+"Find Work. Find Workers." Customers find approved workers nearby, book them now or later at the worker's own rate or a bargained price, pay half, and pay the rest before a code-confirmed completion. Success is a paid job without a dispute, and repeat bookings.
 
 ## Positioning
 
-Negotiated fixed price (as in inDrive) plus two-stage escrow released only by a 6-digit completion OTP, at 1% from the client and 1% from the worker.
-
-## Operating Context
-
-14-step job flow with booking states: Negotiating, Price locked, Advance paid, In progress, Awaiting final payment, Final paid, Completed, Disputed. India launch: INR, UPI, Aadhaar-based eKYC through a licensed provider.
+Worker-set hourly, daily or fixed rates with optional bargaining, two-stage payment released by a 6-digit code, 1% from each side.
 
 ## Capabilities and Constraints
 
-- Roles are enforced on the server; the UI only hides what the server refuses.
-- Phone numbers are never shown; calls and chat are masked.
-- Location refreshes only while the web app is open.
-- Offers expire after 24 hours. Disputes freeze funds. Auto-release 48 hours after work done if no dispute.
-- No payment, KYC or backend integration exists yet.
+- Three roles, enforced on the server; the screens only hide what the server refuses.
+- Workers appear only after admin approval. Admin sets price limits and cancellation rules.
+- Phone numbers and street addresses are not shown before they are needed.
+- SMS codes, payments and identity checks are simulated until providers are connected.
 
 ## Brand Commitments
 
-- Name: SevaLink (chosen by the user). Availability of domain and trademark has not been checked.
-- Look chosen by the user: the "Bento" style reference (see DESIGN.md), which replaced an earlier Rapido-style yellow.
-- Behaviour keeps familiar ride-hailing conventions, with Rapido, Uber and Ola as references.
+- Name: LabourSathi (from the requirements, 12 Dec 2026). Domain and trademark not checked.
+- Look: keep the existing outline style and lime palette (see DESIGN.md). The requirements mention royal blue and gold; on 12 Dec 2026 the owner asked for the current colours and style to stay.
 
 ## Evidence on Hand
 
-No real users, reviews, ratings or workers. All names, prices and counts in the UI are demo data. Source: "On-demand home services marketplace development plan.docx".
+No real users, reviews or workers. Sample accounts are made up.
 
 ## Product Principles
 
 1. Money and its current state are always visible and plain.
-2. Trust signals (verified, rating, jobs done) sit where the decision is made.
+2. Trust signals (approved, ID checked, rating) sit where the decision is made.
 3. One main action per phone screen, reachable by thumb.
-4. Simple words that a worker or client can translate easily.
+4. Simple words that are easy to translate.
 
 ## Accessibility & Inclusion
 
-WCAG AA contrast, large touch targets, readable outdoors. English first, with Hindi planned.
+WCAG AA contrast, large touch targets, readable outdoors. English first, Tamil planned.

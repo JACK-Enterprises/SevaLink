@@ -1,4 +1,7 @@
-import { cx } from "./ui";
+"use client";
+
+import { api, useAction, useLoad } from "@/lib/api";
+import { Button, ErrorNote, Loading, cx } from "./ui";
 
 export function AdminTitle({ title, children }: { title: string; children?: React.ReactNode }) {
   return (
@@ -9,12 +12,14 @@ export function AdminTitle({ title, children }: { title: string; children?: Reac
   );
 }
 
-export function Table({ head, rows, numeric = [], caption }: {
+export function Table({ head, rows, numeric = [], caption, empty = "Nothing here yet." }: {
   head: string[];
   rows: React.ReactNode[][];
   numeric?: number[];
   caption: string;
+  empty?: string;
 }) {
+  if (!rows.length) return <p className="rounded-card border-2 border-ink bg-white p-5 font-semibold">{empty}</p>;
   return (
     <div className="overflow-x-auto rounded-card border-2 border-ink bg-white">
       <table className="w-full min-w-[34rem] text-left text-[0.95rem]">
@@ -38,4 +43,24 @@ export function Table({ head, rows, numeric = [], caption }: {
       </table>
     </div>
   );
+}
+
+/** One admin list, plus a way to change it that reloads it. */
+export function useAdmin<T>(view: string) {
+  const load = useLoad<T>(`admin?view=${view}`, 15000);
+  const action = useAction();
+  const change = (body: object) =>
+    action.run(async () => {
+      await api("admin", body);
+      load.reload();
+    });
+  return { data: load.data, error: action.error || load.error, busy: action.busy, change };
+}
+
+export function Waiting({ error }: { error: string }) {
+  return error ? <ErrorNote>{error}</ErrorNote> : <Loading />;
+}
+
+export function Small({ children, onClick, variant = "line", disabled }: { children: React.ReactNode; onClick: () => void; variant?: "brand" | "line" | "danger"; disabled?: boolean }) {
+  return <Button size="sm" variant={variant} disabled={disabled} onClick={onClick}>{children}</Button>;
 }

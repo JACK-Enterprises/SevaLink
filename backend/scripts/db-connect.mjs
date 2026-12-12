@@ -1,8 +1,7 @@
 // Asks for the database password (hidden), sets up the database, then saves it. Run with: npm run db:connect
 import { spawnSync } from "node:child_process";
 import { readFile, writeFile } from "node:fs/promises";
-import { createInterface } from "node:readline";
-import { Writable } from "node:stream";
+import { ask } from "./ask.mjs";
 
 const file = process.argv[2] || ".env.local";
 const settings = await readFile(file, "utf8").catch(() => null);
@@ -11,14 +10,7 @@ if (settings === null) {
   process.exit(1);
 }
 
-// Swallows what is typed, so the password never appears on screen.
-const silent = new Writable({ write: (_chunk, _encoding, done) => done() });
-const input = createInterface({ input: process.stdin, output: silent, terminal: Boolean(process.stdin.isTTY) });
-process.stdout.write("Type your Supabase database password and press Enter (it stays hidden): ");
-const password = await new Promise((resolve) => input.question("", resolve));
-input.close();
-process.stdout.write("\n");
-
+const password = await ask("Type your Supabase database password and press Enter (it stays hidden): ", true);
 if (!password || /['$\r\n]/.test(password)) {
   console.error(password ? "A password with $ or ' cannot be saved here. Change it in Supabase and try again." : "Nothing was typed.");
   process.exit(1);

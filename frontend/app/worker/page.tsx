@@ -1,45 +1,63 @@
 "use client";
 
-import { useState } from "react";
 import Link from "next/link";
-import { CircleHelp, MapPin } from "lucide-react";
+import { CircleHelp } from "lucide-react";
+import { BookingItem } from "@/components/booking-list";
 import { Logo } from "@/components/brand";
-import { Reveal } from "@/components/reveal";
-import { Button, ButtonLink, Card, Row, Switch, Tag, cx } from "@/components/ui";
+import { BellLink } from "@/components/shell";
+import { ButtonLink, Card, ErrorNote, Loading, Switch, cx } from "@/components/ui";
+import { api, useAction, useLoad } from "@/lib/api";
+import { useSession } from "@/lib/session";
 import { inr } from "@shared/money";
-import { useDemo } from "@/lib/store";
-
-const incoming = [
-  { id: 1, who: "Arjun M.", what: "Inverter not charging", km: 2.3, when: "Today, 6 pm", guide: "₹400 to ₹900" },
-  { id: 2, who: "Neha T.", what: "Fit 3 new ceiling lights", km: 3.8, when: "Tomorrow, 11 am", guide: "₹500 to ₹1,100" },
-];
+import { isOpen, type BookingRow } from "@shared/types";
 
 export default function WorkerHome() {
-  const demo = useDemo();
-  const [passed, setPassed] = useState<number[]>([]);
-  const list = incoming.filter((r) => !passed.includes(r.id));
-  const open = demo.stage !== "negotiating" && demo.stage !== "completed";
+  const { me, worker, announcements, refresh } = useSession();
+  const bookings = useLoad<BookingRow[]>("bookings", 5000);
+  const money = useLoad<{ today: number; total: number; rows: unknown[] }>("worker/earnings", 20000);
+  const action = useAction();
+  const approved = worker?.status === "approved";
+  const online = approved && worker.online;
+  const open = bookings.data?.filter((b) => isOpen(b.state)) ?? [];
+  const requests = open.filter((b) => b.state === "negotiating");
+  const active = open.filter((b) => b.state !== "negotiating");
+
+  const title = !approved ? (worker?.status === "pending" ? "Being checked" : worker?.status === "rejected" ? "Please correct your profile" : "Finish your profile") : online ? "You are online" : "You are offline";
+  const text = !approved
+    ? worker?.status === "pending" ? "An admin is checking your details. We will tell you here." : "Customers can see you only after an admin approves your profile."
+    : online ? "Customers can find you and book you now." : "Turn the switch on to get instant work.";
 
   return (
     <div className="mx-auto w-full max-w-2xl flex-1">
-      <div className={cx("border-b-2 border-ink p-5 lg:mt-2 lg:rounded-card lg:border-2", demo.online ? "bg-brand" : "on-dark bg-maroon text-white")}>
+      <div className={cx("border-b-2 border-ink p-5 lg:mt-2 lg:rounded-card lg:border-2", online ? "bg-brand" : approved ? "on-dark bg-maroon text-white" : "bg-lavender")}>
         <div className="mb-4 flex items-center justify-between lg:hidden">
           <Logo href="/worker" size={28} />
-          <Link href="/help?for=worker" className="flex h-11 items-center gap-1.5 rounded-full border-2 border-ink bg-white px-4 font-bold text-ink"><CircleHelp aria-hidden className="size-5" /> Help</Link>
+          <span className="flex gap-2">
+            <BellLink />
+            <Link href="/help?for=worker" aria-label="Help" className="grid size-11 place-items-center rounded-full border-2 border-ink bg-white text-ink"><CircleHelp aria-hidden className="size-5" /></Link>
+          </span>
         </div>
         <div className="flex items-center justify-between gap-4">
           <div>
-            <h1 className="text-3xl font-extrabold">{demo.online ? "You are online" : "You are offline"}</h1>
-            <p className="font-semibold">{demo.online ? "People nearby can find you and send work." : "Turn the switch on to get work."}</p>
+            <h1 className="text-3xl font-extrabold">{title}</h1>
+            <p className="font-semibold">{text}</p>
           </div>
-          <Switch label="Online" checked={demo.online} onChange={demo.setOnline} />
+          {approved && <Switch label="Online" checked={online} onChange={(v) => action.run(async () => { await api("worker/online", { online: v }); refresh(); })} />}
         </div>
-        {demo.online && <p className="mt-3 flex items-center gap-1.5 text-sm"><MapPin aria-hidden className="size-4" /> Location updates only while this app is open.</p>}
+        {!approved && worker?.status !== "pending" && <ButtonLink href="/worker/profile" variant="ink" className="mt-3">Open profile</ButtonLink>}
       </div>
 
       <div className="space-y-4 p-4 lg:px-0 lg:pb-8">
+        {action.error && <ErrorNote>{action.error}</ErrorNote>}
+        {announcements.map((a) => (
+          <Card key={a.id} className="bg-lavender p-4">
+            <p className="font-extrabold">{a.title}</p>
+            {a.body && <p className="text-sm">{a.body}</p>}
+          </Card>
+        ))}
+
         <div className="grid grid-cols-3 gap-2 text-center">
-          {[["Today", inr(1386), "bg-lavender"], ["Jobs", "3", "bg-white"], ["Rating", "4.8", "bg-mustard"]].map(([l, v, tone]) => (
+          {[["Today", inr(money.data?.today ?? 0), "bg-lavender"], ["Jobs paid", String(money.data?.rows.length ?? 0), "bg-white"], ["Total", inr(money.data?.total ?? 0), "bg-mustard"]].map(([l, v, tone]) => (
             <Card key={l} className={cx("p-3", tone)}>
               <p className="tabular text-xl font-bold">{v}</p>
               <p className="text-sm font-medium">{l}</p>
@@ -47,36 +65,21 @@ export default function WorkerHome() {
           ))}
         </div>
 
-        {open && (
-          <ButtonLink href="/worker/job" variant="ink" size="lg" block>
-            <span className="flex-1">Active job: Priya N.</span><span className="text-brand">Open</span>
-          </ButtonLink>
+        {bookings.error && <ErrorNote>{bookings.error}</ErrorNote>}
+        {!bookings.data && !bookings.error && <Loading />}
+        {active.length > 0 && (
+          <>
+            <h2 className="text-xl font-bold">Your active jobs</h2>
+            {active.map((b) => <BookingItem key={b.id} b={b} side="worker" />)}
+          </>
         )}
-
-        <h2 className="text-xl font-bold">Work for you</h2>
-        {demo.stage === "negotiating" && (
-          <Card className="bg-brand-tint">
-            <div className="flex items-start justify-between gap-3"><p className="text-lg font-bold">Fan and switchboard repair</p><Tag tone="warn">Bargaining</Tag></div>
-            <p className="text-ink-2">Priya N. · 0.9 km · today 4 pm</p>
-            <ButtonLink href="/worker/chat" block className="mt-3">Reply in chat</ButtonLink>
-          </Card>
-        )}
-        {!demo.online ? (
-          <Card className="text-ink-2">New requests are paused while you are offline.</Card>
-        ) : list.length ? (
-          list.map((r) => (
-            <Reveal key={r.id}><Card>
-              <p className="text-lg font-bold">{r.what}</p>
-              <p className="text-ink-2">{r.who} · {r.km} km · {r.when}</p>
-              <Row label="Usual price nearby" value={r.guide} />
-              <div className="mt-2 grid grid-cols-[1fr_2fr] gap-2">
-                <Button variant="line" className="whitespace-nowrap px-3" onClick={() => setPassed([...passed, r.id])}>Not now</Button>
-                <ButtonLink href="/worker/chat">Send my price</ButtonLink>
-              </div>
-            </Card></Reveal>
-          ))
-        ) : (
-          <Card><p className="font-bold">You are all caught up.</p><p className="text-ink-2">Stay online; new requests appear here.</p></Card>
+        {bookings.data && (
+          <>
+            <h2 className="text-xl font-bold">New requests</h2>
+            {requests.length ? requests.map((b) => <BookingItem key={b.id} b={b} side="worker" />) : (
+              <Card><p className="font-bold">No new requests.</p><p className="text-ink-2">{me && online ? "Stay online. New ones appear here." : "Requests from customers appear here."}</p></Card>
+            )}
+          </>
         )}
       </div>
     </div>

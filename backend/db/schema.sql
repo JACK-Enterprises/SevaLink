@@ -1,107 +1,246 @@
--- SevaLink database. Safe to run more than once.
+-- LabourSathi database. Safe to run more than once.
+-- Every table starts with ls_, so the earlier SevaLink tables are left untouched.
 -- Row level security is on with no policies: only the app server (database login) can read or write.
--- Supabase's public API cannot touch these tables.
 
-create sequence if not exists chat_seq;
+create sequence if not exists ls_booking_no start 1001;
 
-create table if not exists categories (
-  id text primary key,
+create table if not exists ls_users (
+  id uuid primary key default gen_random_uuid(),
+  role text not null check (role in ('customer','worker','admin')),
   name text not null,
-  min_price int not null,
-  max_price int not null,
-  active boolean not null default true
+  phone text not null unique,
+  email text not null default '',
+  password text,
+  photo_id uuid,
+  address text not null default '',
+  city text not null default '',
+  pin text not null default '',
+  lat double precision,
+  lng double precision,
+  location_verified boolean not null default false,
+  blocked boolean not null default false,
+  is_sample boolean not null default false,
+  created_at timestamptz not null default now()
 );
 
-create table if not exists workers (
+-- One pending code per mobile number. Only a hash is stored.
+create table if not exists ls_otps (
+  phone text primary key,
+  code_hash text not null,
+  expires_at timestamptz not null,
+  tries int not null default 0,
+  sends int not null default 1,
+  window_start timestamptz not null default now()
+);
+
+create table if not exists ls_sessions (
+  token_hash text primary key,
+  user_id uuid not null references ls_users on delete cascade,
+  expires_at timestamptz not null
+);
+
+create table if not exists ls_categories (
   id text primary key,
   name text not null,
-  rating numeric(2,1) not null default 0,
-  jobs_done int not null default 0,
-  distance_km numeric(4,1) not null default 0,
-  eta_min int not null default 0,
-  visit_rate int not null,
-  experience_years int not null default 0,
-  languages text[] not null default '{}',
-  hours text not null default '',
-  police_checked boolean not null default false,
-  available_today boolean not null default true,
-  is_online boolean not null default true,
+  hint text not null default '',
+  icon text not null default 'wrench',
+  sort int not null default 100,
+  active boolean not null default true,
+  min_hourly int not null,
+  max_hourly int not null,
+  min_daily int not null,
+  max_daily int not null,
+  min_fixed int not null,
+  max_fixed int not null
+);
+
+create table if not exists ls_workers (
+  user_id uuid primary key references ls_users on delete cascade,
+  status text not null default 'draft' check (status in ('draft','pending','approved','rejected')),
+  reject_reason text not null default '',
   about text not null default '',
-  lat double precision not null,
-  lng double precision not null
+  skills text not null default '',
+  experience_years int not null default 0,
+  languages text not null default '',
+  days int[] not null default '{1,2,3,4,5,6}',
+  start_time text not null default '09:00',
+  end_time text not null default '18:00',
+  online boolean not null default false,
+  radius_km int not null default 10,
+  emergency_name text not null default '',
+  emergency_phone text not null default '',
+  payout_kind text check (payout_kind in ('upi','bank')),
+  payout_enc text,
+  payout_hint text not null default '',
+  -- The full Aadhaar number is never received or stored.
+  kyc_ref text,
+  kyc_name text not null default '',
+  kyc_last4 text not null default '',
+  address_checked boolean not null default false,
+  skills_checked boolean not null default false,
+  police_checked boolean not null default false,
+  submitted_at timestamptz,
+  reviewed_at timestamptz
 );
 
-create table if not exists worker_categories (
-  worker_id text not null references workers on delete cascade,
-  category_id text not null references categories,
+create table if not exists ls_rates (
+  worker_id uuid not null references ls_workers on delete cascade,
+  category_id text not null references ls_categories on delete cascade,
+  hourly int,
+  daily int,
+  fixed int,
   primary key (worker_id, category_id)
 );
 
-create table if not exists bookings (
-  id text primary key,
-  client_name text not null,
-  worker_id text not null references workers,
+create table if not exists ls_bookings (
+  id text primary key default 'LS-' || nextval('ls_booking_no'),
+  customer_id uuid not null references ls_users,
+  worker_id uuid not null references ls_users,
+  category_id text references ls_categories on delete set null,
+  category_name text not null,
+  kind text not null check (kind in ('instant','scheduled')),
+  emergency boolean not null default false,
+  scheduled_at timestamptz not null default now(),
+  details text not null,
+  address text not null,
+  lat double precision,
+  lng double precision,
+  unit text not null check (unit in ('hourly','daily','fixed')),
+  units int not null check (units between 1 and 30),
+  listed_price int not null,
+  price int,
   state text not null default 'negotiating'
-    check (state in ('negotiating','locked','advance','arrived','workdone','finalpaid','completed','disputed')),
-  agreed_price int,
-  client_fee int,
-  worker_fee int,
+    check (state in ('negotiating','locked','advance','arrived','workdone','finalpaid','completed','disputed','rejected','cancelled')),
   otp_nonce text,
   otp_tries int not null default 0,
+  paid_at timestamptz,
+  closed_note text not null default '',
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
 
-create table if not exists messages (
+-- Chat and price offers share one timeline: a row with an amount is an offer.
+create table if not exists ls_messages (
   id bigint generated always as identity primary key,
-  seq bigint not null default nextval('chat_seq'),
-  booking_id text not null references bookings on delete cascade,
-  sender text not null check (sender in ('client','worker')),
-  body text not null check (char_length(body) between 1 and 500),
+  booking_id text not null references ls_bookings on delete cascade,
+  sender text not null check (sender in ('customer','worker')),
+  body text not null default '' check (char_length(body) <= 500),
+  amount int,
+  offer_status text check (offer_status in ('open','accepted','rejected','countered')),
   created_at timestamptz not null default now()
 );
 
-create table if not exists offers (
-  id bigint generated always as identity primary key,
-  seq bigint not null default nextval('chat_seq'),
-  booking_id text not null references bookings on delete cascade,
-  sender text not null check (sender in ('client','worker')),
-  amount int not null check (amount between 100 and 100000),
-  status text not null default 'open' check (status in ('open','accepted','rejected','countered')),
-  created_at timestamptz not null default now(),
-  expires_at timestamptz not null default now() + interval '24 hours'
+create table if not exists ls_files (
+  id uuid primary key default gen_random_uuid(),
+  owner_id uuid not null references ls_users on delete cascade,
+  kind text not null check (kind in ('photo','portfolio','booking')),
+  booking_id text references ls_bookings on delete cascade,
+  caption text not null default '',
+  mime text not null,
+  data bytea not null,
+  created_at timestamptz not null default now()
 );
 
--- Money ledger: rows are added, never edited. One advance, final and payout per booking.
-create table if not exists payments (
+-- Money ledger. A payout row also records the commission taken from each side.
+create table if not exists ls_payments (
   id bigint generated always as identity primary key,
-  booking_id text not null references bookings on delete cascade,
+  booking_id text not null references ls_bookings on delete cascade,
   kind text not null check (kind in ('advance','final','payout','refund')),
   amount int not null check (amount >= 0),
+  fee_customer int not null default 0,
+  fee_worker int not null default 0,
+  method text not null default '',
   status text not null,
+  reference text not null default '',
   created_at timestamptz not null default now(),
   unique (booking_id, kind)
 );
 
-create table if not exists reviews (
+create table if not exists ls_reviews (
   id bigint generated always as identity primary key,
-  worker_id text not null references workers on delete cascade,
-  booking_id text references bookings on delete set null,
-  author text not null,
+  booking_id text not null references ls_bookings on delete cascade,
+  by_role text not null check (by_role in ('customer','worker')),
+  author_id uuid not null references ls_users,
+  subject_id uuid not null references ls_users,
   stars int not null check (stars between 1 and 5),
   comment text not null default '',
+  hidden boolean not null default false,
   created_at timestamptz not null default now(),
-  unique (booking_id, author)
+  unique (booking_id, by_role)
 );
 
-create index if not exists messages_booking on messages (booking_id, seq);
-create index if not exists offers_booking on offers (booking_id, seq);
+create table if not exists ls_favourites (
+  customer_id uuid not null references ls_users on delete cascade,
+  worker_id uuid not null references ls_users on delete cascade,
+  primary key (customer_id, worker_id)
+);
 
-alter table categories enable row level security;
-alter table workers enable row level security;
-alter table worker_categories enable row level security;
-alter table bookings enable row level security;
-alter table messages enable row level security;
-alter table offers enable row level security;
-alter table payments enable row level security;
-alter table reviews enable row level security;
+-- A dispute holds the money until an admin decides. A complaint does not.
+create table if not exists ls_complaints (
+  id bigint generated always as identity primary key,
+  booking_id text references ls_bookings on delete cascade,
+  user_id uuid not null references ls_users on delete cascade,
+  kind text not null check (kind in ('dispute','complaint')),
+  reason text not null,
+  status text not null default 'open' check (status in ('open','resolved')),
+  resolution text not null default '',
+  created_at timestamptz not null default now(),
+  resolved_at timestamptz
+);
+
+create table if not exists ls_notifications (
+  id bigint generated always as identity primary key,
+  user_id uuid not null references ls_users on delete cascade,
+  body text not null,
+  link text not null default '',
+  seen boolean not null default false,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists ls_announcements (
+  id bigint generated always as identity primary key,
+  title text not null,
+  body text not null default '',
+  audience text not null default 'all' check (audience in ('all','customer','worker')),
+  active boolean not null default true,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists ls_settings (
+  key text primary key,
+  value int not null
+);
+
+-- What happened and who did it. "suspicious" rows are shown to the admin.
+create table if not exists ls_activity (
+  id bigint generated always as identity primary key,
+  user_id uuid references ls_users on delete set null,
+  kind text not null,
+  detail text not null default '',
+  suspicious boolean not null default false,
+  created_at timestamptz not null default now()
+);
+
+create index if not exists ls_bookings_customer on ls_bookings (customer_id, created_at desc);
+create index if not exists ls_bookings_worker on ls_bookings (worker_id, created_at desc);
+create index if not exists ls_messages_booking on ls_messages (booking_id, id);
+create index if not exists ls_notifications_user on ls_notifications (user_id, id desc);
+create index if not exists ls_reviews_subject on ls_reviews (subject_id);
+
+alter table ls_users enable row level security;
+alter table ls_otps enable row level security;
+alter table ls_sessions enable row level security;
+alter table ls_categories enable row level security;
+alter table ls_workers enable row level security;
+alter table ls_rates enable row level security;
+alter table ls_bookings enable row level security;
+alter table ls_messages enable row level security;
+alter table ls_files enable row level security;
+alter table ls_payments enable row level security;
+alter table ls_reviews enable row level security;
+alter table ls_favourites enable row level security;
+alter table ls_complaints enable row level security;
+alter table ls_notifications enable row level security;
+alter table ls_announcements enable row level security;
+alter table ls_settings enable row level security;
+alter table ls_activity enable row level security;
