@@ -8,4 +8,5 @@ next-env.d.ts
 .impeccable
 .claude
 .playwright-cli
+*.local.txt
 /frontend/screens

@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useState } from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Logo } from "@/components/brand";
 import { Button, ButtonLink, ErrorNote, Field, inputClass } from "@/components/ui";
@@ -46,6 +47,7 @@ function LoginForm() {
           </Field>
           {action.error && <ErrorNote>{action.error}</ErrorNote>}
           <Button type="submit" size="lg" block disabled={action.busy || phone.length < 10 || !password}>{action.busy ? "Checking…" : "Log in"}</Button>
+          <Link href="/forgot" className="block py-1 text-center font-semibold underline underline-offset-4">Forgot your password?</Link>
         </form>
         <p className="mt-8 mb-2 font-bold">New here?</p>
         <ButtonLink href={`/register?role=${role}`} variant="line" block>Create an account</ButtonLink>

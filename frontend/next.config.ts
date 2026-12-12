@@ -14,6 +14,15 @@ const nextConfig: NextConfig = {
         trailingSlash: true, // so a refreshed or shared link finds its page
       }
     : {
+        headers: async () => [{
+          source: "/:path*",
+          headers: [
+            { key: "X-Frame-Options", value: "SAMEORIGIN" },
+            { key: "X-Content-Type-Options", value: "nosniff" },
+            { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" }, // map tiles need the site's name
+            { key: "Permissions-Policy", value: "geolocation=(self), camera=(self), microphone=()" },
+          ],
+        }],
         rewrites: async () => [{ source: "/api/:path*", destination: `${api}/api/:path*` }],
       }),
 };

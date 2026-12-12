@@ -3,10 +3,14 @@
 // Who is signed in, and the service list every screen needs.
 import { createContext, useContext } from "react";
 import type { Announcement, Category, User, WorkerStatus } from "@shared/types";
+import { stopAlerts } from "@/components/alerts";
 import { api, useLoad } from "./api";
 import { defaultCategories } from "./demo";
 
 type Me = { user: User | null; unread: number; worker: { status: WorkerStatus; online: boolean } | null };
+/** How the server is set up: live means real people, sms means codes go by text message. */
+type Mode = { live: boolean; sms: boolean };
+
 type Session = {
   /** false until we know who is signed in. */
   ready: boolean;
@@ -15,6 +19,7 @@ type Session = {
   worker: Me["worker"];
   categories: Category[];
   announcements: Announcement[];
+  mode: Mode;
   problem: string;
   refresh: () => void;
   logout: () => Promise<void>;
@@ -24,7 +29,7 @@ const Ctx = createContext<Session | null>(null);
 
 export function SessionProvider({ children }: { children: React.ReactNode }) {
   const who = useLoad<Me>("me", 15000);
-  const catalog = useLoad<{ categories: Category[]; announcements: Announcement[] }>(`catalog?as=${who.data?.user?.role ?? ""}`, 60000);
+  const catalog = useLoad<{ categories: Category[]; announcements: Announcement[]; mode?: Mode }>(`catalog?as=${who.data?.user?.role ?? ""}`, 60000);
   const session: Session = {
     ready: Boolean(who.data || who.error),
     me: who.data?.user ?? null,
@@ -32,12 +37,14 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     worker: who.data?.worker ?? null,
     categories: catalog.data?.categories ?? defaultCategories,
     announcements: catalog.data?.announcements ?? [],
+    mode: catalog.data?.mode ?? { live: false, sms: false },
     problem: who.error,
     refresh: () => {
       who.reload();
       catalog.reload();
     },
     logout: async () => {
+      await stopAlerts().catch(() => {});
       await api("auth/logout", {});
       location.assign(process.env.NEXT_PUBLIC_BASE_PATH || "/");
     },

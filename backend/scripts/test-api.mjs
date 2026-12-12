@@ -1,7 +1,9 @@
 // Checks every screen loads and every rule holds, against a running app with a database.
 // It creates accounts and changes settings, so only use it on an empty, throwaway database.
 import { spawnSync } from "node:child_process";
+import { createHmac } from "node:crypto";
 import { fileURLToPath } from "node:url";
+import { connect } from "./connect.mjs";
 
 const base = process.env.APP_URL || "http://localhost:3000";
 
@@ -31,6 +33,7 @@ function browser() {
     return { status: res.status, data };
   };
   return {
+    status: async (path) => (await fetch(base + path, { headers: cookie ? { cookie } : {} })).status,
     get: (path) => call("GET", path),
     post: (path, body = {}, type) => call("POST", path, body, type),
   };
@@ -49,7 +52,7 @@ if (health?.database !== "connected") {
 }
 
 const screens = [
-  "/", "/help", "/login", "/register", "/notifications",
+  "/", "/help", "/login", "/register", "/forgot", "/notifications", "/sw.js",
   "/customer", "/customer/search", "/customer/worker", "/customer/book", "/customer/booking", "/customer/bookings", "/customer/account",
   "/worker", "/worker/jobs", "/worker/job", "/worker/earnings", "/worker/profile", "/worker/account",
   "/admin", "/admin/workers", "/admin/users", "/admin/bookings", "/admin/payments", "/admin/problems",
@@ -64,6 +67,9 @@ check(`${screens.length} screens load`, broken.length === 0, broken);
 
 let r = await guest.get("/api/catalog");
 check("12 service categories", r.data.categories.length === 12, r.data);
+check("test mode is announced", r.data.mode.live === false && r.data.mode.sms === false, r.data.mode);
+const home = await fetch(`${base}/`);
+check("security headers are sent", home.headers.get("x-frame-options") === "SAMEORIGIN" && home.headers.get("x-content-type-options") === "nosniff", [...home.headers]);
 
 // ---- accounts ----
 const PASSWORD = "test-password-123";
@@ -117,6 +123,50 @@ r = await customer.post("/api/me", {}, "text/plain");
 check("non-JSON request is refused", r.status === 415, r);
 r = await customer.post("/api/auth/login", { phone: "9111111111", password: PASSWORD });
 
+// ---- forgotten password ----
+// Reset codes are never sent back to the screen, so the test writes one of its own into the database.
+const sql = connect();
+const plant = (mobile, code) => sql`
+  update ls_otps set tries = 0, expires_at = now() + interval '5 minutes',
+    code_hash = ${createHmac("sha256", process.env.APP_SECRET || process.env.DATABASE_PASSWORD).update(`reset:${mobile}:${code}`).digest("hex")}
+  where phone = ${mobile}`;
+r = await guest.post("/api/auth/otp", { phone: "9111111113", purpose: "reset" });
+check("a reset code is never shown on screen", r.status === 200 && r.data.demoCode === undefined, r.data);
+r = await guest.post("/api/auth/otp", { phone: "9555555555", purpose: "reset" });
+check("an unknown number gets the same answer", r.status === 200 && r.data.sent === true && r.data.demoCode === undefined, r.data);
+const signupCode = (await guest.post("/api/auth/otp", { phone: "9111111113" })).data.demoCode;
+r = await guest.post("/api/auth/reset", { phone: "9111111113", code: signupCode, password: "brand-new-pass-1" });
+check("a sign-up code cannot reset a password", r.status === 409, r);
+await guest.post("/api/auth/otp", { phone: "9111111113", purpose: "reset" });
+await plant("9111111113", "424242");
+r = await guest.post("/api/auth/reset", { phone: "9111111113", code: "424242", password: "brand-new-pass-1" });
+check("password is reset with the right code", r.status === 200, r);
+r = await stranger.get("/api/me");
+check("reset signs the account out everywhere", r.data.user === null, r.data);
+r = await browser().post("/api/auth/login", { phone: "9111111113", password: PASSWORD });
+check("old password stops working", r.status === 401, r);
+r = await stranger.post("/api/auth/login", { phone: "9111111113", password: "brand-new-pass-1" });
+check("new password works", r.status === 200, r);
+await guest.post("/api/auth/otp", { phone: "9333333333", purpose: "reset" });
+await sql`insert into ls_otps (phone, code_hash, expires_at) values ('9333333333', '', now()) on conflict (phone) do nothing`;
+await plant("9333333333", "424242");
+r = await guest.post("/api/auth/reset", { phone: "9333333333", code: "424242", password: "brand-new-pass-1" });
+check("an admin password cannot be reset by SMS", r.status === 409, r);
+
+// ---- phone alerts ----
+r = await stranger.get("/api/push");
+check("phone alerts have a public key", Buffer.from(r.data.key, "base64url").length === 65, r.data);
+for (const endpoint of ["http://fcm.googleapis.com/x", "https://127.0.0.1/x", "https://fcm.googleapis.com.evil.example/x", "not an address"]) {
+  r = await stranger.post("/api/push", { endpoint });
+  check(`alert address refused: ${endpoint}`, r.status === 409, r);
+}
+r = await stranger.post("/api/push", { endpoint: "https://fcm.googleapis.com/fcm/send/test-device" });
+const added = r.status;
+r = await stranger.post("/api/push", { endpoint: "https://fcm.googleapis.com/fcm/send/test-device", off: true });
+check("phone alerts turn on and off", added === 200 && r.status === 200, r);
+r = await guest.post("/api/push", { endpoint: "https://fcm.googleapis.com/fcm/send/test-device" });
+check("phone alerts need a login", r.status === 401, r);
+
 // ---- worker onboarding ----
 r = await worker.post("/api/worker/submit");
 check("incomplete profile cannot be sent", r.status === 409, r);
@@ -126,10 +176,17 @@ check("profile photo uploads", r.status === 200 && r.data.id, r);
 r = await worker.post("/api/files", { kind: "photo", data: Buffer.from("<svg>".repeat(40)).toString("base64") });
 check("a file that is not a photo is refused", r.status === 409, r);
 await worker.post("/api/files", { kind: "portfolio", data: picture, caption: "Switchboard" });
+r = await worker.post("/api/worker/kyc", { name: "Ramesh Kumar", last4: "4321", consent: true });
+check("an ID photo is needed", r.status === 409, r);
+const idPhoto = `/api/files/${(await worker.post("/api/files", { kind: "idcard", data: picture })).data.id}`;
+check("ID photo is private", (await guest.status(idPhoto)) === 404 && (await customer.status(idPhoto)) === 404, idPhoto);
+check("owner and admin can open the ID photo", (await worker.status(idPhoto)) === 200 && (await boss.status(idPhoto)) === 200, idPhoto);
 r = await worker.post("/api/worker/kyc", { name: "Ramesh Kumar", last4: "123456789012", consent: true });
 check("full Aadhaar number is refused", r.status === 409, r);
 r = await worker.post("/api/worker/kyc", { name: "Ramesh Kumar", last4: "4321", consent: true });
-check("identity check (sandbox)", r.status === 200, r);
+check("ID is sent for checking", r.status === 200, r);
+r = await worker.get("/api/worker/me");
+check("ID waits for an admin", r.data.kycSent === true && r.data.kycDone === false, r.data);
 
 const profile = {
   about: "House wiring and fans", skills: "Wiring", languages: "Tamil, English", years: 9, radiusKm: 10,
@@ -162,7 +219,10 @@ check("worker sees why", r.data.status === "rejected" && r.data.rejectReason ===
 r = await worker.post("/api/worker/submit");
 check("worker can send again", r.status === 200, r);
 r = await boss.post("/api/admin", { type: "approve", workerId, addressChecked: true, skillsChecked: true });
+check("approval needs the ID to be looked at", r.status === 409, r);
+r = await boss.post("/api/admin", { type: "approve", workerId, idChecked: true, addressChecked: true, skillsChecked: true });
 check("admin approves", r.status === 200, r);
+check("ID photo is deleted after approval", (await boss.status(idPhoto)) === 404, idPhoto);
 
 r = await guest.get("/api/workers?cat=electrician&lat=13.04&lng=80.23");
 const listed = r.data[0];
@@ -215,7 +275,19 @@ b = await view(worker, id);
 check("worker never receives the code", b.otp === null && !JSON.stringify(b).includes(code), b);
 r = await act(worker, id, { type: "code", code });
 check("code is refused before full payment", r.status === 409, r);
+r = await act(customer, id, { type: "locate", lat: 13.05, lng: 80.24 });
+check("a customer cannot post the worker's location", r.status === 409, r);
+await act(worker, id, { type: "locate", lat: 13.05, lng: 80.24 });
+b = await view(customer, id);
+check("customer sees the worker on the way", b.mover?.[0] === 13.05 && b.mover[1] === 80.24, b.mover);
+await act(worker, id, { type: "stoplocate" });
+check("worker can stop sharing", (await view(customer, id)).mover === null);
+await act(worker, id, { type: "locate", lat: 13.05, lng: 80.24 });
 await act(worker, id, { type: "arrived" });
+const [spot] = await sql`select worker_lat from ls_bookings where id = ${id}`;
+check("location is erased on arrival", spot.worker_lat === null, spot);
+r = await act(worker, id, { type: "locate", lat: 13.05, lng: 80.24 });
+check("no location sharing after arrival", r.status === 409, r);
 r = await act(worker, id, { type: "workdone" });
 check("work is done", r.data.booking?.state === "workdone", r);
 r = await act(customer, id, { type: "cancel" });
@@ -327,5 +399,6 @@ check("blocked account is signed out", r.data.user === null, r.data);
 r = await guest.get("/api/workers");
 check("blocked worker is hidden", r.data.length === 0, r.data);
 
+await sql.end({ timeout: 5 });
 console.log(failures ? `${failures} checks failed` : "All checks passed");
 process.exitCode = failures ? 1 : 0;

@@ -23,7 +23,8 @@ function RegisterForm() {
   const [role, setRole] = useState(useSearchParams().get("role") === "worker" ? "worker" : "customer");
   const [form, setForm] = useState(empty);
   const [spot, setSpot] = useState<Spot>(null);
-  const [demoCode, setDemoCode] = useState<string | null>(null);
+  const [sent, setSent] = useState(false);
+  const [demoCode, setDemoCode] = useState("");
   const [code, setCode] = useState("");
   const action = useAction();
   const phoneOk = /^[6-9]\d{9}$/.test(form.phone);
@@ -34,8 +35,9 @@ function RegisterForm() {
 
   const sendCode = () =>
     action.run(async () => {
-      const res = await api<{ demoCode: string }>("auth/otp", { phone: form.phone });
-      setDemoCode(res.demoCode);
+      const res = await api<{ demoCode?: string }>("auth/otp", { phone: form.phone, purpose: "register" });
+      setDemoCode(res.demoCode ?? "");
+      setSent(true);
       setCode("");
     });
 
@@ -49,9 +51,9 @@ function RegisterForm() {
     <div className="flex min-h-dvh flex-col bg-brand sm:py-8">
       <main className="mx-auto w-full max-w-md flex-1 bg-white p-5 sm:flex-none sm:rounded-card sm:border-2 sm:border-ink sm:p-8">
         <Logo />
-        <h1 className="mt-8 text-4xl leading-none font-extrabold tracking-[-0.043em]">{demoCode ? "Enter the code" : "Create your account"}</h1>
+        <h1 className="mt-8 text-4xl leading-none font-extrabold tracking-[-0.043em]">{sent ? "Enter the code" : "Create your account"}</h1>
 
-        {demoCode === null ? (
+        {!sent ? (
           <form className="mt-6 space-y-4" onSubmit={(e) => { e.preventDefault(); sendCode(); }}>
             <fieldset>
               <legend className="mb-1.5 text-sm font-semibold">I want to</legend>
@@ -88,8 +90,10 @@ function RegisterForm() {
           </form>
         ) : (
           <form className="mt-3 space-y-5" onSubmit={(e) => { e.preventDefault(); create(); }}>
-            <p className="text-ink-2">For +91 {form.phone}. <button type="button" className="font-semibold text-ink underline underline-offset-4" onClick={() => setDemoCode(null)}>Change details</button></p>
-            <p className="rounded-control border-2 border-ink bg-brand-tint p-3 text-sm">Test mode: no SMS is sent yet. Your code is <b className="tabular text-base">{demoCode}</b></p>
+            <p className="text-ink-2">For +91 {form.phone}. <button type="button" className="font-semibold text-ink underline underline-offset-4" onClick={() => setSent(false)}>Change details</button></p>
+            <p className="rounded-control border-2 border-ink bg-brand-tint p-3 text-sm">
+              {demoCode ? <>Test mode: no SMS is sent yet. Your code is <b className="tabular text-base">{demoCode}</b></> : "We sent a 6-digit code to your phone by SMS. It works for 5 minutes."}
+            </p>
             <OtpInput value={code} onChange={setCode} label="6-digit code" />
             {action.error && <ErrorNote>{action.error}</ErrorNote>}
             <Button type="submit" size="lg" block disabled={action.busy || code.length < 6}>Create account</Button>

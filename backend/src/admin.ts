@@ -46,6 +46,7 @@ async function workers(sql: Sql) {
            w.address_checked as "addressChecked", w.skills_checked as "skillsChecked", w.police_checked as "policeChecked",
            coalesce((select json_agg(json_build_object('name', c.name, 'hourly', r.hourly, 'daily', r.daily, 'fixed', r.fixed) order by c.sort)
                      from ls_rates r join ls_categories c on c.id = r.category_id where r.worker_id = u.id), '[]') as rates,
+           (select f.id from ls_files f where f.owner_id = u.id and f.kind = 'idcard' limit 1) as "idCard",
            coalesce((select json_agg(f.id) from ls_files f where f.owner_id = u.id and f.kind = 'portfolio'), '[]') as portfolio
     from ls_workers w join ls_users u on u.id = w.user_id
     order by (w.status = 'pending') desc, w.submitted_at desc nulls last, u.created_at desc limit 200`;
@@ -119,13 +120,24 @@ export async function change(sql: Sql, me: User, a: Body) {
     case "badges": {
       const id = uuid(a.workerId);
       const approve = a.type === "approve";
+      if (approve) {
+        const [check] = await sql`
+          select w.kyc_ref, exists(select 1 from ls_files f where f.owner_id = w.user_id and f.kind = 'idcard') as sent
+          from ls_workers w where w.user_id = ${id} and w.status = 'pending'`;
+        must(check, "That application is not waiting.");
+        must(check.kyc_ref || (check.sent && a.idChecked === true), "Look at the ID photo and tick “ID matches” first.");
+      }
       const [w] = await sql`
         update ls_workers set address_checked = ${a.addressChecked === true}, skills_checked = ${a.skillsChecked === true},
           police_checked = ${a.policeChecked === true}, reviewed_at = now()
-          ${approve ? sql`, status = 'approved', reject_reason = ''` : sql``}
+          ${approve ? sql`, status = 'approved', reject_reason = '', kyc_ref = coalesce(kyc_ref, ${`ADMIN-${me.id}`})` : sql``}
         where user_id = ${id} ${approve ? sql`and status = 'pending'` : sql`and status = 'approved'`} returning 1`;
       must(w, "That application is not waiting.");
-      if (approve) await notify(sql, id, "Your profile is approved. Switch yourself on to get work.", "/worker");
+      if (approve) {
+        // The ID photo has done its job, so it is not kept.
+        await sql`delete from ls_files where owner_id = ${id} and kind = 'idcard'`;
+        await notify(sql, id, "Your profile is approved. Switch yourself on to get work.", "/worker");
+      }
       break;
     }
     case "reject": {

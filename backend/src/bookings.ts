@@ -146,6 +146,7 @@ export async function getBooking(sql: Sql, me: User, id: string): Promise<Bookin
     otpTries: b.otp_tries,
     chat: messages.map((m) => ({ id: m.id, from: m.sender, text: m.body, amount: m.amount, status: m.offer_status, at: time(m.created_at) })),
     photos: photos as unknown as Booking["photos"],
+    mover: side === "customer" && stage === "advance" && b.worker_lat != null && Date.now() - b.worker_seen_at.getTime() < 120_000 ? [b.worker_lat, b.worker_lng] : null,
     refund: (refund as unknown as Booking["refund"]) ?? null,
     cancelFee: side === "customer" ? cancelFee(b as never, s) : 0,
     canReportNoShow: side === "customer" && stage === "advance" && Date.now() > b.scheduled_at.getTime() + s.no_show_minutes * 60_000,
@@ -272,7 +273,20 @@ export async function act(sql: Sql, me: User, id: string, a: Action): Promise<bo
       case "arrived": {
         must(side === "worker" && state === "advance", "Arrival can be marked only after the first payment.");
         await to("arrived");
+        await tx`update ls_bookings set worker_lat = null, worker_lng = null, worker_seen_at = null where id = ${id}`;
         await tell(`${me.name} has arrived`);
+        break;
+      }
+      case "locate": {
+        must(side === "worker" && state === "advance", "Location is shared only on the way to a confirmed job.");
+        const pos = coords(a.lat, a.lng);
+        must(pos, "That location is not valid.");
+        await tx`update ls_bookings set worker_lat = ${pos[0]}, worker_lng = ${pos[1]}, worker_seen_at = now() where id = ${id}`;
+        break;
+      }
+      case "stoplocate": {
+        must(side === "worker", "Only the worker shares a location.");
+        await tx`update ls_bookings set worker_lat = null, worker_lng = null, worker_seen_at = null where id = ${id}`;
         break;
       }
       case "workdone": {

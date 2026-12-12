@@ -2,7 +2,7 @@
 
 **Find Work. Find Workers.** A platform that connects customers who need home services with approved workers: find someone nearby, agree a price, pay in two halves, and release the money with a 6-digit code.
 
-> This is a **test version**. Payments, SMS codes and identity checks are simulated. Read [Before real people use it](#before-real-people-use-it).
+> **Payments are simulated**, and until you connect an SMS company, codes are not sent by text either. Read [Before real people use it](#before-real-people-use-it).
 
 ## Folders
 
@@ -40,6 +40,12 @@ npm run admin:create
 npm run db:sample
 ```
 
+Or add exactly one customer, one approved worker and one admin, with random passwords written to `TEST-ACCOUNTS.local.txt` (ignored by git). `npm run db:accounts -- --off` closes them again.
+
+```
+npm run db:accounts
+```
+
 5. Start it, then open http://localhost:3000.
 
 ```
@@ -50,11 +56,13 @@ Every table starts with `ls_`. Tables from the earlier SevaLink version are not 
 
 ## What works
 
-**Customer:** register with a one-time code, search by service and words, see workers on a map with distance, sort by best match, keep favourites, book now or for a later time (with an emergency flag and photos), bargain, chat, pay each half, see the completion code, cancel, report a problem or a late worker, track refunds, rate the worker.
+**Customer:** register with a one-time code, reset a forgotten password, search by service and words, see workers on a map with distance from where you are now, watch the worker coming, sort by best match, keep favourites, book now or for a later time (with an emergency flag and photos), bargain, chat, pay each half, see the completion code, cancel, report a problem or a late worker, track refunds, rate the worker.
 
-**Worker:** register, build a profile (photo, identity check, services with hourly, daily or per-job prices, working days and hours, work photos, bank or UPI, emergency contact), send it for approval, correct and resend if rejected, go online, accept, counter or refuse requests, move the job forward, finish it with the customer's code, see earnings and commission, rate the customer.
+**Worker:** register, build a profile (photo, ID photo for checking, services with hourly, daily or per-job prices, working days and hours, work photos, bank or UPI, emergency contact), send it for approval, correct and resend if rejected, go online, accept, counter or refuse requests, move the job forward, share live location on the way, finish it with the customer's code, see earnings and commission, rate the customer.
 
-**Admin:** totals and commission, approvals, block accounts, all bookings and payments, refunds, problems and disputes, services with price limits, reviews, announcements, suspicious activity, cancellation rules.
+**Everyone:** notifications in the app and, if turned on, as phone alerts (Web Push).
+
+**Admin:** totals and commission, approvals with the worker's ID photo, block accounts, all bookings and payments, refunds, problems and disputes, services with price limits, reviews, announcements, suspicious activity, cancellation rules.
 
 ## Money
 
@@ -72,10 +80,11 @@ After the tests pass on `main`, the same workflow publishes the screens to https
 
 ## Before real people use it
 
-- **SMS codes are shown on screen.** Anyone can register any mobile number. Connect an SMS company first.
 - **Payments are records only.** No money moves. Connect a payment company that can hold and split money (for example Razorpay Route or Cashfree Easy Split), so LabourSathi never holds it itself. Its fees may be higher than the 2% commission.
-- **Identity checks are simulated.** Connect a licensed KYC provider. The full Aadhaar number is never asked for or stored.
-- Set `APP_SECRET` in the backend settings to a long random value, and `COOKIE_SECURE=true` behind HTTPS.
+- **Connect an SMS company** (MSG91 or Twilio): set `SMS_PROVIDER` and its keys as shown in `backend/.env.example`. Without one, sign-up codes are shown on screen, so anyone can register any number. For India, the message template also needs DLT registration. Sending has not been tried with a real account yet.
+- **Set `APP_MODE=live`.** The server then refuses to start without an SMS company and `APP_SECRET`, never shows a code, and marks cookies as HTTPS only.
+- **Serve it over HTTPS.** Browsers give out location and allow phone alerts only on HTTPS (or `localhost`).
+- **ID checks are done by your admin**, by looking at a photo. It is deleted after approval. This is not a legal KYC check: use a licensed provider if you need one. The full Aadhaar number is never typed or stored.
 - Photos are stored in the database. Move them to file storage before there are many.
 - The map uses OpenStreetMap's public tiles, meant for light use ([policy](https://operations.osmfoundation.org/policies/tiles/)). All map code is in `frontend/components/map-view.tsx`.
 - Add terms, a privacy policy and account deletion.
@@ -83,6 +92,6 @@ After the tests pass on `main`, the same workflow publishes the screens to https
 
 ## Not built yet
 
-Tamil text, password reset, push, SMS and email notifications, live tracking of the worker on the way, cash payment, automatic release after 48 hours, paid advertisements, and the Android app.
+Tamil text, SMS and email notifications (only sign-in codes go by SMS), location sharing while the worker's screen is closed, cash payment, automatic release after 48 hours, paid advertisements, and the Android app.
 
 Look and feel: see `frontend/DESIGN.md`. Product notes: `frontend/PRODUCT.md`.

@@ -1,5 +1,5 @@
 // Categories, finding workers, and a worker's own profile.
-import { createCipheriv, createHash, randomBytes, randomUUID } from "node:crypto";
+import { createCipheriv, createHash, randomBytes } from "node:crypto";
 import { appSecret, type Sql } from "./db.ts";
 import { coords, int, log, must, notify, phone, text, type Body } from "./rules.ts";
 import { UNITS, type MyWorker, type Rate, type User, type WorkerCard, type WorkerDetail } from "../shared/types.ts";
@@ -136,9 +136,11 @@ export async function myWorker(sql: Sql, me: User): Promise<MyWorker> {
   const [w] = await sql`select * from ls_workers where user_id = ${me.id}`;
   const rates = (await sql`select category_id as "categoryId", hourly, daily, fixed from ls_rates where worker_id = ${me.id}`) as unknown as Rate[];
   const portfolio = (await portfolioRows(sql, me.id)) as unknown as MyWorker["portfolio"];
+  const [idCard] = await sql`select 1 from ls_files where owner_id = ${me.id} and kind = 'idcard'`;
+  const idSent = Boolean(w.kyc_ref || (idCard && w.kyc_name));
   const missing = [
     !me.photoId && "a profile photo",
-    !w.kyc_ref && "the identity check",
+    !idSent && "your ID for checking",
     !rates.length && "a service with a price",
     !w.skills && "your skills",
     !w.languages && "the languages you speak",
@@ -151,7 +153,7 @@ export async function myWorker(sql: Sql, me: User): Promise<MyWorker> {
     status: w.status, rejectReason: w.reject_reason, about: w.about, skills: w.skills, years: w.experience_years,
     languages: w.languages, days: w.days, start: w.start_time, end: w.end_time, online: w.online, radiusKm: w.radius_km,
     emergencyName: w.emergency_name, emergencyPhone: w.emergency_phone, payoutKind: w.payout_kind, payoutHint: w.payout_hint,
-    kycName: w.kyc_name, kycLast4: w.kyc_last4, kycDone: Boolean(w.kyc_ref),
+    kycName: w.kyc_name, kycLast4: w.kyc_last4, kycSent: idSent, kycDone: Boolean(w.kyc_ref),
     addressChecked: w.address_checked, skillsChecked: w.skills_checked, policeChecked: w.police_checked,
     rates, portfolio, missing,
   };
@@ -230,16 +232,18 @@ export async function saveProfile(sql: Sql, me: User, body: Body) {
 }
 
 /**
- * Sandbox identity check. A real build sends the worker to a licensed KYC company (DigiLocker or
- * Aadhaar eKYC) and keeps only the reference it returns. The full Aadhaar number is never asked for.
+ * The worker sends a photo of their ID (uploaded first, as "idcard") with the name on it, and an
+ * admin compares them before approving. The full Aadhaar number is never typed or stored.
  */
 export async function checkIdentity(sql: Sql, me: User, body: Body) {
   const name = text(body.name, 60, "the name on your ID");
   const last4 = text(body.last4, 4, "the last 4 digits");
   must(/^\d{4}$/.test(last4), "Type only the last 4 digits.");
   must(body.consent === true, "Tick the box to agree to the identity check.");
-  await sql`update ls_workers set kyc_ref = ${`SANDBOX-${randomUUID()}`}, kyc_name = ${name}, kyc_last4 = ${last4} where user_id = ${me.id}`;
-  await log(sql, me.id, "kyc-sandbox", "Identity check simulated");
+  const [idCard] = await sql`select 1 from ls_files where owner_id = ${me.id} and kind = 'idcard'`;
+  must(idCard, "Add a photo of your ID first.");
+  await sql`update ls_workers set kyc_name = ${name}, kyc_last4 = ${last4} where user_id = ${me.id} and kyc_ref is null`;
+  await log(sql, me.id, "id-sent", "Sent an ID for checking");
 }
 
 export async function submitProfile(sql: Sql, me: User) {

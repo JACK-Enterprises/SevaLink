@@ -3,9 +3,10 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
-import { CircleHelp, MapPin, Search, Siren } from "lucide-react";
+import { CircleHelp, LocateFixed, MapPin, Search, Siren } from "lucide-react";
 import { Logo } from "@/components/brand";
 import { BookingItem } from "@/components/booking-list";
+import { about, useHere } from "@/components/location";
 import { LiveMap } from "@/components/map";
 import { Reveal } from "@/components/reveal";
 import { BellLink } from "@/components/shell";
@@ -24,17 +25,23 @@ export default function CustomerHome() {
   const { me, categories, announcements } = useSession();
   const [cat, setCat] = useState("");
   const [picked, setPicked] = useState<string>();
-  const workers = useLoad<WorkerCard[]>(`workers?cat=${cat}&me=${me?.id ?? ""}`, 20000);
+  const { here, problem, busy, locate } = useHere();
+  const at = here ? `&lat=${here.lat.toFixed(3)}&lng=${here.lng.toFixed(3)}` : "";
+  const workers = useLoad<WorkerCard[]>(`workers?cat=${cat}&me=${me?.id ?? ""}${at}`, 20000);
   const bookings = useLoad<BookingRow[]>(me?.role === "customer" ? "bookings" : null, 10000);
   const list = workers.data ?? [];
-  const home = me?.lat != null ? ([me.lat, me.lng] as [number, number]) : fallback;
+  const saved = me?.lat != null ? ([me.lat, me.lng] as [number, number]) : null;
+  const home: [number, number] = here ? [here.lat, here.lng] : (saved ?? fallback);
   const shown = [...list].sort((a, b) => Number(b.id === picked) - Number(a.id === picked)).slice(0, 8);
   const active = bookings.data?.filter((b) => isOpen(b.state)).slice(0, 2) ?? [];
 
   return (
     <div className="flex flex-1 flex-col lg:grid lg:h-[calc(100dvh-5.5rem)] lg:flex-none lg:grid-cols-[28rem_1fr]">
       <div className="relative h-[38dvh] min-h-60 lg:order-2 lg:h-full">
-        <LiveMap center={home} pins={list.flatMap((w) => (w.pos ? [{ id: w.id, pos: w.pos, label: fromPrice(w.rates, cat)?.amount ?? "" }] : []))} selected={picked} onSelect={setPicked} />
+        <LiveMap center={home} label={here ? "You are here" : "Your address"} pins={list.flatMap((w) => (w.pos ? [{ id: w.id, pos: w.pos, label: fromPrice(w.rates, cat)?.amount ?? "" }] : []))} selected={picked} onSelect={setPicked} />
+        <button type="button" onClick={locate} disabled={busy} aria-label="Show where I am now" className="absolute right-3 bottom-8 z-[1000] grid size-12 place-items-center rounded-full border-2 border-ink bg-white hover:bg-brand-tint disabled:opacity-60">
+          <LocateFixed aria-hidden className={cx("size-5", busy && "animate-pulse")} />
+        </button>
         <div className="pointer-events-none absolute inset-x-3 top-3 z-[1000] flex items-center justify-between gap-2 lg:hidden">
           <span className="pointer-events-auto rounded-full border-2 border-ink bg-white py-1.5 pr-4 pl-2"><Logo href="/customer" size={26} /></span>
           <span className="pointer-events-auto flex gap-2">
@@ -45,11 +52,16 @@ export default function CustomerHome() {
       </div>
 
       <div className="relative z-[1000] -mt-5 flex-1 space-y-4 rounded-t-[32px] border-t-2 border-ink bg-ground p-4 lg:order-1 lg:mt-0 lg:min-h-0 lg:overflow-y-auto lg:rounded-none lg:border-t-0 lg:border-r-2 lg:p-5">
-        <p className="flex items-center gap-2">
-          <MapPin aria-hidden className="size-5 shrink-0" />
-          <span className="min-w-0 flex-1 truncate">{me ? <><b>{me.address}</b> · {me.city}</> : "Log in to see workers near your home"}</span>
-          <Link href={me ? "/customer/account" : "/login"} className="py-1 text-sm font-semibold underline underline-offset-4">{me ? "Change" : "Log in"}</Link>
-        </p>
+        <div>
+          <p className="flex items-center gap-2">
+            <MapPin aria-hidden className="size-5 shrink-0" />
+            <span className="min-w-0 flex-1 truncate">{me ? <><b>{me.address}</b> · {me.city}</> : "Log in to book a worker"}</span>
+            <Link href={me ? "/customer/account" : "/login"} className="py-1 text-sm font-semibold underline underline-offset-4">{me ? "Change" : "Log in"}</Link>
+          </p>
+          <p role="status" className="text-sm text-ink-2">
+            {here ? `Map and distances are from where you are now (within about ${about(here.accuracy)}).` : busy ? "Finding where you are…" : `${problem} Showing ${saved ? "your saved address" : "Chennai"} for now.`}
+          </p>
+        </div>
 
         {announcements.map((a) => (
           <Card key={a.id} className="bg-lavender p-4">

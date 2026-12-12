@@ -71,22 +71,33 @@ function Identity({ w, reload }: { w: MyWorker; reload: () => void }) {
   const [name, setName] = useState("");
   const [last4, setLast4] = useState("");
   const [consent, setConsent] = useState(false);
+  const [photo, setPhoto] = useState("");
+  const [again, setAgain] = useState(false);
   const action = useAction();
-  if (w.kycDone)
+  if (w.kycDone || (w.kycSent && !again))
     return (
       <Card className="flex items-center gap-3">
         <span className="grid size-11 shrink-0 place-items-center rounded-full border-2 border-ink bg-forest text-white"><Check aria-hidden className="size-5" /></span>
-        <div>
-          <h2 className="font-bold">Identity check done</h2>
-          <p className="text-sm text-ink-2">{w.kycName} · ID ending {w.kycLast4} · test mode</p>
+        <div className="min-w-0 flex-1">
+          <h2 className="font-bold">{w.kycDone ? "Identity checked" : "ID sent"}</h2>
+          <p className="text-sm text-ink-2">{w.kycName} · ID ending {w.kycLast4}{w.kycDone ? "" : " · an admin will check it"}</p>
         </div>
+        {!w.kycDone && <Button size="sm" variant="line" onClick={() => setAgain(true)}>Change</Button>}
       </Card>
     );
+  const send = () =>
+    action.run(async () => {
+      await api("files", { kind: "idcard", data: photo });
+      await api("worker/kyc", { name, last4, consent });
+      setAgain(false);
+      reload();
+    });
   return (
     <Card>
-      <form className="space-y-3" onSubmit={async (e) => { e.preventDefault(); if (await action.run(() => api("worker/kyc", { name, last4, consent }))) reload(); }}>
-        <h2 className="text-lg font-bold">Identity check (Aadhaar)</h2>
-        <p className="rounded-control border-2 border-ink bg-brand-tint p-3 text-sm">Test mode: a licensed KYC company is not connected yet. Never type your full Aadhaar number here.</p>
+      <form className="space-y-3" onSubmit={(e) => { e.preventDefault(); send(); }}>
+        <h2 className="text-lg font-bold">Identity check</h2>
+        <p className="rounded-control border-2 border-ink bg-brand-tint p-3 text-sm">Only an admin sees this photo, and it is deleted once you are approved. For Aadhaar, use a masked copy that hides the first 8 digits.</p>
+        <PhotoButton label={photo ? "ID photo added. Change it" : "Add a photo of your ID"} onPick={([file]) => action.run(async () => setPhoto(await shrink(file, 1200)))} />
         <Field label="Name as written on your ID"><input required className={inputClass} value={name} onChange={(e) => setName(e.target.value)} /></Field>
         <Field label="Last 4 digits only"><input required inputMode="numeric" pattern="[0-9]{4}" maxLength={4} className={inputClass} value={last4} onChange={(e) => setLast4(e.target.value.replace(/\D/g, ""))} /></Field>
         <label className="flex items-start gap-3 text-sm font-semibold">
@@ -94,7 +105,7 @@ function Identity({ w, reload }: { w: MyWorker; reload: () => void }) {
           I agree that LabourSathi may check my identity.
         </label>
         {action.error && <ErrorNote>{action.error}</ErrorNote>}
-        <Button type="submit" block disabled={action.busy || !consent || last4.length < 4}>Check my identity</Button>
+        <Button type="submit" block disabled={action.busy || !consent || last4.length < 4 || !photo}>Send my ID</Button>
       </form>
     </Card>
   );

@@ -7,6 +7,8 @@ import { api, useAction, useLoad } from "@/lib/api";
 import { when } from "@/lib/format";
 import { inr, split } from "@shared/money";
 import { LEAK, PAY_METHODS, stageLabel, unitLabel, type Booking, type ChatItem, type Side } from "@shared/types";
+import { ShareLocation } from "./live-location";
+import { about } from "./location";
 import { LiveMap } from "./map";
 import { OtpInput } from "./otp-input";
 import { Photos } from "./photos";
@@ -15,6 +17,12 @@ import { StatusGuide } from "./status-guide";
 import { Avatar, Button, ButtonLink, Card, ErrorNote, Loading, Rating, Row, Tag, cx, inputClass, stageTone } from "./ui";
 
 type Act = (action: object) => Promise<boolean>;
+
+/** Straight-line distance, in words. */
+function away(a: [number, number], b: [number, number]) {
+  const km = Math.hypot(a[0] - b[0], (a[1] - b[1]) * Math.cos((a[0] * Math.PI) / 180)) * 111;
+  return about(Math.round(km * 1000 / 50) * 50);
+}
 
 export function BookingView({ id, side }: { id: string; side: Side }) {
   const load = useLoad<Booking>(`booking?id=${encodeURIComponent(id)}`, 3000);
@@ -73,8 +81,11 @@ export function BookingView({ id, side }: { id: string; side: Side }) {
       </Card>
 
       {b.pos && ["advance", "arrived"].includes(b.state) && (
-        <div className="h-52 overflow-hidden rounded-card border-2 border-ink">
-          <LiveMap center={b.pos} pins={[]} />
+        <div>
+          <div className="relative z-0 h-52 overflow-hidden rounded-card border-2 border-ink">
+            <LiveMap center={b.pos} pins={[]} label="Job address" mover={b.mover ? { pos: b.mover, label: b.other.name.split(" ")[0] } : null} />
+          </div>
+          {b.mover && <p role="status" className="mt-1 text-sm font-semibold">{b.other.name.split(" ")[0]} is about {away(b.mover, b.pos)} away.</p>}
         </div>
       )}
 
@@ -86,6 +97,7 @@ export function BookingView({ id, side }: { id: string; side: Side }) {
 
       {side === "customer" && b.otp && <Code code={b.otp} ready={b.state === "finalpaid"} />}
 
+      {side === "worker" && b.state === "advance" && <ShareLocation send={act} />}
       {side === "worker" && b.state === "advance" && <Button size="lg" block disabled={action.busy} onClick={() => act({ type: "arrived" })}>I have arrived</Button>}
       {side === "worker" && b.state === "arrived" && <Button size="lg" block disabled={action.busy} onClick={() => act({ type: "workdone" })}>Work complete</Button>}
       {side === "worker" && b.state === "workdone" && (

@@ -5,13 +5,21 @@ import * as auth from "./auth.ts";
 import * as bookings from "./bookings.ts";
 import { db, type Sql } from "./db.ts";
 import * as files from "./files.ts";
+import * as push from "./push.ts";
 import { must, RuleError, type Body } from "./rules.ts";
+import { live, settingsProblem, smsProvider } from "./sms.ts";
 import * as workers from "./workers.ts";
 import type { Role, User } from "../shared/types.ts";
 
 const port = Number(process.env.API_PORT) || 4000;
 // Reachable from this computer only. The frontend is the way in.
 const host = process.env.API_HOST || "127.0.0.1";
+
+const problem = settingsProblem();
+if (problem) {
+  console.error(`Cannot start: ${problem}`);
+  process.exit(1);
+}
 
 const send = (res: ServerResponse, status: number, body: unknown, headers: Record<string, string> = {}) => {
   res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store", ...headers });
@@ -54,6 +62,7 @@ const signIn = async (c: Context, id: string) => {
 const routes: Record<string, Route> = {
   "POST /api/auth/otp": ["anyone", (c) => auth.sendOtp(c.sql, c.body)],
   "POST /api/auth/register": ["anyone", async (c) => signIn(c, await auth.register(c.sql, c.body))],
+  "POST /api/auth/reset": ["anyone", async (c) => (await auth.resetPassword(c.sql, c.body), { ok: true })],
   "POST /api/auth/login": ["anyone", async (c) => signIn(c, await auth.login(c.sql, c.body))],
   "POST /api/auth/logout": ["anyone", async (c) => {
     if (c.token) await auth.endSession(c.sql, c.token);
@@ -70,7 +79,7 @@ const routes: Record<string, Route> = {
   "POST /api/me": ["user", async (c) => (await auth.updateMe(c.sql, c.me, c.body), { ok: true })],
   "POST /api/me/password": ["user", async (c) => (await auth.changePassword(c.sql, c.me, c.token, c.body), { ok: true })],
 
-  "GET /api/catalog": ["anyone", (c) => workers.catalog(c.sql, c.me)],
+  "GET /api/catalog": ["anyone", async (c) => ({ ...(await workers.catalog(c.sql, c.me)), mode: { live: live(), sms: Boolean(smsProvider()) } })],
   "GET /api/workers": ["anyone", (c) => workers.searchWorkers(c.sql, c.me, c.query)],
   "GET /api/worker": ["anyone", (c) => workers.workerDetail(c.sql, c.me, c.query.get("id") ?? "")],
   "POST /api/favourite": ["customer", async (c) => (await workers.setFavourite(c.sql, c.me, c.body), { ok: true })],
@@ -101,6 +110,9 @@ const routes: Record<string, Route> = {
     await c.sql`update ls_notifications set seen = true where user_id = ${c.me.id} and not seen`;
     return { ok: true };
   }],
+
+  "GET /api/push": ["user", () => ({ key: push.publicKey() })],
+  "POST /api/push": ["user", async (c) => (await push.subscribe(c.sql, c.me, c.body), { ok: true })],
 
   "GET /api/admin": ["admin", (c) => admin.read(c.sql, c.query.get("view") ?? "overview")],
   "POST /api/admin": ["admin", async (c) => (await admin.change(c.sql, c.me, c.body), { ok: true })],
@@ -134,7 +146,7 @@ createServer(async (req, res) => {
         "content-type": f.mime,
         "content-length": f.data.length,
         "x-content-type-options": "nosniff",
-        "cache-control": f.private ? "private, max-age=3600" : "public, max-age=86400",
+        "cache-control": f.private ? "private, no-store" : "public, max-age=86400",
       });
       return void res.end(f.data);
     }
@@ -154,4 +166,8 @@ createServer(async (req, res) => {
     console.error("Server error:", (err as Error).message);
     send(res, 503, { error: code(err) === "42P01" ? "The database has no tables yet. Run: npm run db:setup" : "Something went wrong. Please try again." });
   }
-}).listen(port, host, () => console.log(`API ready on http://${host}:${port}`));
+}).listen(port, host, () => {
+  console.log(`API ready on http://${host}:${port}`);
+  const sql = db();
+  if (sql) push.startPushing(sql);
+});

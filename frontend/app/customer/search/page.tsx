@@ -3,6 +3,7 @@
 import { Suspense, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import { Search } from "lucide-react";
+import { useHere } from "@/components/location";
 import { Reveal } from "@/components/reveal";
 import { Page } from "@/components/shell";
 import { Button, Card, ErrorNote, Loading, cx, inputClass } from "@/components/ui";
@@ -38,7 +39,12 @@ function Results() {
   const [sort, setSort] = useState(params.get("sos") ? "near" : "match");
   const [now, setNow] = useState(params.get("now") === "1");
   const [fav, setFav] = useState(false);
+  const { here } = useHere();
   const query = new URLSearchParams({ q, cat, radius, sort, now: now ? "1" : "", fav: fav ? "1" : "", me: me?.id ?? "" });
+  if (here) {
+    query.set("lat", here.lat.toFixed(3));
+    query.set("lng", here.lng.toFixed(3));
+  }
   const { data, error } = useLoad<WorkerCard[]>(`workers?${query}`);
   const clear = () => { setQ(""); setCat(""); setRadius(""); setNow(false); setFav(false); };
   const select = "h-10 rounded-full border-2 border-ink bg-white px-3 text-sm font-bold";

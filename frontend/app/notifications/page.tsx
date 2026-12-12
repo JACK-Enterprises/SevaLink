@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useEffect } from "react";
+import { PhoneAlerts } from "@/components/alerts";
 import { NeedLogin } from "@/components/need-login";
 import { Page } from "@/components/shell";
 import { Card, ErrorNote, Loading, cx } from "@/components/ui";
@@ -27,6 +28,7 @@ function List() {
 
   return (
     <Page title="Notifications" back={homeFor(me!.role)}>
+      <PhoneAlerts />
       {error && <ErrorNote>{error}</ErrorNote>}
       {!data ? (
         !error && <Loading />

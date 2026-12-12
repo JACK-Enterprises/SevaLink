@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { AdminTitle, Small, Waiting, useAdmin } from "@/components/admin";
-import { Photos } from "@/components/photos";
+import { Photos, photoUrl } from "@/components/photos";
 import { Avatar, Card, ErrorNote, Row, Tag, cx, inputClass } from "@/components/ui";
 import { inr } from "@shared/money";
 import { UNITS, unitLabel, type WorkerStatus, type Unit } from "@shared/types";
@@ -11,7 +11,7 @@ type Applicant = {
   id: string; name: string; phone: string; email: string; address: string; city: string; pin: string; photoId: string | null;
   locationVerified: boolean; blocked: boolean; status: WorkerStatus; rejectReason: string; about: string; skills: string;
   years: number; languages: string; emergencyName: string; emergencyPhone: string; payoutHint: string;
-  kycName: string; kycLast4: string; kycRef: string | null; addressChecked: boolean; skillsChecked: boolean; policeChecked: boolean;
+  kycName: string; kycLast4: string; kycRef: string | null; idCard: string | null; addressChecked: boolean; skillsChecked: boolean; policeChecked: boolean;
   rates: ({ name: string } & Record<Unit, number | null>)[]; portfolio: string[];
 };
 
@@ -45,6 +45,7 @@ export default function Workers() {
 function One({ w, busy, change }: { w: Applicant; busy: boolean; change: (body: object) => Promise<boolean> }) {
   const [checks, setChecks] = useState({ addressChecked: w.addressChecked, skillsChecked: w.skillsChecked, policeChecked: w.policeChecked });
   const [reason, setReason] = useState("");
+  const [idChecked, setIdChecked] = useState(false);
   const boxes: [keyof typeof checks, string][] = [["addressChecked", "Address checked"], ["skillsChecked", "Skills and experience checked"], ["policeChecked", "Police check seen"]];
 
   return (
@@ -56,7 +57,7 @@ function One({ w, busy, change }: { w: Applicant; busy: boolean; change: (body: 
           <p className="tabular text-ink-2">+91 {w.phone} · {w.email}</p>
         </div>
         {w.blocked && <Tag tone="bad">Blocked</Tag>}
-        <Tag tone={w.kycRef ? "good" : "warn"}>{w.kycRef ? "ID check done (test)" : "No ID check"}</Tag>
+        <Tag tone={w.kycRef ? "good" : "warn"}>{w.kycRef ? "ID checked" : w.idCard ? "ID to check" : "No ID sent"}</Tag>
       </div>
       <div className="grid gap-x-8 md:grid-cols-2">
         <div>
@@ -74,6 +75,20 @@ function One({ w, busy, change }: { w: Applicant; busy: boolean; change: (body: 
         </div>
       </div>
       {w.about && <p>{w.about}</p>}
+      {w.idCard && !w.kycRef && (
+        <div className="max-w-sm">
+          <h3 className="mb-1 font-bold">ID photo (private)</h3>
+          <a href={photoUrl(w.idCard)} target="_blank" rel="noreferrer" className="block overflow-hidden rounded-control border-2 border-ink">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={photoUrl(w.idCard)} alt={`ID sent by ${w.name}`} className="w-full" />
+          </a>
+          {w.status === "pending" && (
+            <label className="mt-2 flex items-center gap-2 font-semibold">
+              <input type="checkbox" className="size-5" checked={idChecked} onChange={(e) => setIdChecked(e.target.checked)} /> ID matches the name, photo and last 4 digits
+            </label>
+          )}
+        </div>
+      )}
       {w.portfolio.length > 0 && <div className="max-w-md"><Photos photos={w.portfolio.map((id) => ({ id }))} /></div>}
 
       {(w.status === "pending" || w.status === "approved") && (
@@ -88,7 +103,7 @@ function One({ w, busy, change }: { w: Applicant; busy: boolean; change: (body: 
           </fieldset>
           <div className="flex flex-wrap items-center gap-2">
             {w.status === "pending" ? (
-              <Small variant="brand" disabled={busy} onClick={() => change({ type: "approve", workerId: w.id, ...checks })}>Approve</Small>
+              <Small variant="brand" disabled={busy || !(w.kycRef || idChecked)} onClick={() => change({ type: "approve", workerId: w.id, idChecked, ...checks })}>Approve</Small>
             ) : (
               <Small disabled={busy} onClick={() => change({ type: "badges", workerId: w.id, ...checks })}>Save checks</Small>
             )}

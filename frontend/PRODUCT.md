@@ -29,7 +29,7 @@ Worker-set hourly, daily or fixed rates with optional bargaining, two-stage paym
 - Three roles, enforced on the server; the screens only hide what the server refuses.
 - Workers appear only after admin approval. Admin sets price limits and cancellation rules.
 - Phone numbers and street addresses are not shown before they are needed.
-- SMS codes, payments and identity checks are simulated until providers are connected.
+- Payments are simulated. SMS codes are too until a provider is set. Identity is checked by an admin from a photo of the ID.
 
 ## Brand Commitments
 

@@ -54,7 +54,7 @@ export type MyWorker = {
   status: WorkerStatus; rejectReason: string; about: string; skills: string; years: number; languages: string;
   days: number[]; start: string; end: string; online: boolean; radiusKm: number;
   emergencyName: string; emergencyPhone: string; payoutKind: "upi" | "bank" | null; payoutHint: string;
-  kycName: string; kycLast4: string; kycDone: boolean;
+  kycName: string; kycLast4: string; kycSent: boolean; kycDone: boolean;
   addressChecked: boolean; skillsChecked: boolean; policeChecked: boolean;
   rates: Rate[]; portfolio: Photo[]; missing: string[];
 };
@@ -75,6 +75,8 @@ export type Booking = {
   listedPrice: number; price: number | null; minPrice: number; maxPrice: number;
   other: { id: string; name: string; photoId: string | null; rating: number; reviews: number };
   otp: string | null; otpTries: number; chat: ChatItem[]; photos: Photo[];
+  /** Where the worker on the way is, if they are sharing it. Customer only. */
+  mover: [number, number] | null;
   refund: { amount: number; status: string } | null; cancelFee: number; canReportNoShow: boolean;
   reviewed: boolean; problem: { reason: string; status: string; resolution: string } | null; note: string;
 };

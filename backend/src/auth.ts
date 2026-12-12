@@ -3,20 +3,31 @@ import { createHash, createHmac, randomBytes, randomInt } from "node:crypto";
 import { appSecret, type Sql } from "./db.ts";
 import { checkPassword, hashPassword } from "./password.ts";
 import { coords, log, must, phone, RuleError, text, type Body } from "./rules.ts";
+import { live, sendCode, smsProvider } from "./sms.ts";
 import type { User } from "../shared/types.ts";
 
 const DAYS = 30;
 const sha = (v: string) => createHash("sha256").update(v).digest("hex");
-const otpHash = (mobile: string, code: string) => createHmac("sha256", appSecret()).update(`${mobile}:${code}`).digest("hex");
+type Purpose = "register" | "reset";
+// A code made for one purpose does not work for the other.
+const otpHash = (purpose: Purpose, mobile: string, code: string) => createHmac("sha256", appSecret()).update(`${purpose}:${mobile}:${code}`).digest("hex");
+
+// Every SMS costs money, so all numbers together also have an hourly limit.
+let hour = { from: 0, sent: 0 };
+function withinDailyBudget() {
+  if (Date.now() - hour.from > 3600_000) hour = { from: Date.now(), sent: 0 };
+  return ++hour.sent <= (Number(process.env.SMS_HOURLY_LIMIT) || 300);
+}
 
 export async function sendOtp(sql: Sql, body: Body) {
   const mobile = phone(body.phone);
-  // Until an SMS company is connected, the code is shown on screen instead of being sent.
-  must(process.env.SMS_MODE !== "live", "No SMS company is connected yet. Remove SMS_MODE=live.", 503);
+  const purpose: Purpose = body.purpose === "reset" ? "reset" : "register";
+  const provider = smsProvider();
+  must(provider || !live(), "Sign-up is closed: no SMS company is set up.", 503);
   const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
   // Five codes an hour for one number.
   const [row] = await sql`
-    insert into ls_otps (phone, code_hash, expires_at) values (${mobile}, ${otpHash(mobile, code)}, now() + interval '5 minutes')
+    insert into ls_otps (phone, code_hash, expires_at) values (${mobile}, ${otpHash(purpose, mobile, code)}, now() + interval '5 minutes')
     on conflict (phone) do update set
       code_hash = excluded.code_hash, expires_at = excluded.expires_at, tries = 0,
       sends = case when ls_otps.window_start < now() - interval '1 hour' then 1 else ls_otps.sends + 1 end,
@@ -26,14 +37,41 @@ export async function sendOtp(sql: Sql, body: Body) {
     await log(sql, null, "otp-limit", `Too many codes asked for a number ending ${mobile.slice(-4)}`, true);
     throw new RuleError("Too many codes asked. Try again in an hour.", 429);
   }
-  return { sent: true, demoCode: code };
+  // A reset code goes only to a number that has an account. The answer is the same either way.
+  const skip = purpose === "reset" && !(await sql`select 1 from ls_users where phone = ${mobile} and role <> 'admin' and not blocked`).length;
+  if (provider && !skip) {
+    must(withinDailyBudget(), "Too many messages just now. Try again later.", 429);
+    await sendCode(mobile, code);
+  }
+  if (provider) return { sent: true };
+  // Test mode. A sign-up code is shown on screen. A reset code never is, because it opens an
+  // existing account: it is printed in the server's own window for whoever runs the app.
+  if (purpose === "register") return { sent: true, demoCode: code };
+  if (!skip) console.log(`Test mode: password reset code for ${mobile} is ${code}`);
+  return { sent: true };
 }
 
-async function useOtp(sql: Sql, mobile: string, code: unknown) {
+async function useOtp(sql: Sql, purpose: Purpose, mobile: string, code: unknown) {
   const [row] = await sql`update ls_otps set tries = tries + 1 where phone = ${mobile} and expires_at > now() returning code_hash, tries`;
   must(row, "That code has expired. Ask for a new one.");
   must(row.tries <= 5, "Too many wrong tries. Ask for a new code.", 429);
-  must(typeof code === "string" && otpHash(mobile, code) === row.code_hash, "That code is not right.");
+  must(typeof code === "string" && otpHash(purpose, mobile, code) === row.code_hash, "That code is not right.");
+}
+
+/** A new password for someone who forgot it, proved by a code sent to their phone. */
+export async function resetPassword(sql: Sql, body: Body) {
+  const mobile = phone(body.phone);
+  const password = typeof body.password === "string" ? body.password : "";
+  must(password.length >= 8 && password.length <= 100, "Use a password of at least 8 letters or numbers.");
+  await useOtp(sql, "reset", mobile, body.code);
+  // Admin passwords are changed on the server with: npm run admin:create
+  const [u] = await sql`select id from ls_users where phone = ${mobile} and role <> 'admin' and not blocked`;
+  must(u, "That code is not right.");
+  await sql`update ls_users set password = ${hashPassword(password)} where id = ${u.id}`;
+  await sql`delete from ls_sessions where user_id = ${u.id}`;
+  await sql`delete from ls_otps where phone = ${mobile}`;
+  failed.delete(mobile);
+  await log(sql, u.id, "password-reset", "");
 }
 
 export async function register(sql: Sql, body: Body) {
@@ -52,7 +90,7 @@ export async function register(sql: Sql, body: Body) {
 
   const [taken] = await sql`select 1 from ls_users where phone = ${mobile}`;
   must(!taken, "That mobile number already has an account. Log in instead.");
-  await useOtp(sql, mobile, body.code);
+  await useOtp(sql, "register", mobile, body.code);
 
   return sql.begin(async (tx) => {
     const [user] = await tx`
@@ -97,7 +135,7 @@ export async function startSession(sql: Sql, userId: string) {
 export const endSession = (sql: Sql, token: string) => sql`delete from ls_sessions where token_hash = ${sha(token)}`;
 
 export function sessionCookie(token: string) {
-  const secure = process.env.COOKIE_SECURE === "true" ? "; Secure" : "";
+  const secure = process.env.COOKIE_SECURE === "true" || live() ? "; Secure" : "";
   return `ls_session=${token}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${token ? DAYS * 86400 : 0}${secure}`;
 }
 

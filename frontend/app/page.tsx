@@ -22,12 +22,12 @@ const faq = [
 ];
 
 export default function Landing() {
-  const { me, categories } = useSession();
+  const { me, categories, mode } = useSession();
   return (
     <div className="overflow-x-clip">
       <div className="scroll-progress" aria-hidden />
       <p className="border-b-2 border-ink bg-brand-tint px-4 py-2 text-center text-sm font-medium">
-        Test version: payments, SMS codes and ID checks are simulated.
+        {mode.sms ? "Test version: payments are simulated." : "Test version: payments and SMS codes are simulated."}
       </p>
 
       <section className="bg-brand">

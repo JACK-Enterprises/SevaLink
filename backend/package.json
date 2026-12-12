@@ -12,6 +12,7 @@
     "typecheck": "tsc --noEmit",
     "db:setup": "node --env-file=.env.local scripts/db-setup.mjs",
     "db:connect": "node scripts/db-connect.mjs",
+    "db:accounts": "node --env-file=.env.local scripts/accounts.mjs",
     "db:sample": "node --env-file=.env.local scripts/sample.mjs",
     "admin:create": "node --env-file=.env.local scripts/admin.mjs"
   },

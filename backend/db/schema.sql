@@ -221,6 +221,26 @@ create table if not exists ls_activity (
   created_at timestamptz not null default now()
 );
 
+-- Later additions, written so that running this again upgrades an older database.
+-- "idcard" is the photo of an ID that an admin looks at. It is deleted once the worker is approved.
+alter table ls_files drop constraint if exists ls_files_kind_check;
+alter table ls_files add constraint ls_files_kind_check check (kind in ('photo','portfolio','booking','idcard'));
+
+-- Where the worker is while on the way. Cleared on arrival.
+alter table ls_bookings add column if not exists worker_lat double precision;
+alter table ls_bookings add column if not exists worker_lng double precision;
+alter table ls_bookings add column if not exists worker_seen_at timestamptz;
+
+-- Devices that asked for phone alerts.
+create table if not exists ls_push (
+  endpoint text primary key,
+  user_id uuid not null references ls_users on delete cascade,
+  created_at timestamptz not null default now()
+);
+alter table ls_push enable row level security;
+alter table ls_notifications add column if not exists pushed boolean not null default false;
+create index if not exists ls_notifications_unpushed on ls_notifications (id) where not pushed;
+
 create index if not exists ls_bookings_customer on ls_bookings (customer_id, created_at desc);
 create index if not exists ls_bookings_worker on ls_bookings (worker_id, created_at desc);
 create index if not exists ls_messages_booking on ls_messages (booking_id, id);
