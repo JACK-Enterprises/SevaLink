@@ -1,0 +1,22 @@
+# Runs the whole app (screens and API) as one web service on Render.
+# On Render: New > Blueprint > pick this repository, then type the two database values.
+services:
+  - type: web
+    name: laboursathi
+    runtime: node
+    region: singapore # closest to India
+    plan: free # sleeps after 15 quiet minutes; "starter" (paid) never sleeps
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    autoDeployTrigger: checksPass # only after the GitHub tests pass
+    envVars:
+      - key: NODE_VERSION
+        value: "24"
+      # Supabase > Connect > "Session pooler" (the direct db.* address does not work from Render).
+      - key: DATABASE_URL
+        sync: false
+      - key: DATABASE_PASSWORD
+        sync: false
+      - key: COOKIE_SECURE
+        value: "true"

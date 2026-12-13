@@ -74,6 +74,19 @@ Cancelling is free until payment, and for the free time set by the admin after i
 
 On every push, GitHub Actions (`.github/workflows/ci.yml`) builds, type checks, creates a temporary PostgreSQL database and runs `backend/scripts/test-api.mjs`: every screen loads and every rule of accounts, approval, booking, payment, refunds and admin holds. It never touches your database.
 
+## Put it online
+
+`render.yaml` runs the whole app, screens and API together, as one web service on [Render](https://render.com).
+
+1. In Supabase, press **Connect** and copy the **Session pooler** address (it contains `pooler.supabase.com`). The direct `db.` address works on IPv6 only, which Render cannot reach.
+2. On Render, sign in with GitHub, choose **New > Blueprint** and pick this repository.
+3. Type `DATABASE_URL` (the pooler address, without the password) and `DATABASE_PASSWORD`.
+4. Open `https://<your service>.onrender.com/api/health`. It should answer `{"database":"connected"}`.
+
+If you set `APP_SECRET` in `backend/.env.local`, add the same value on Render.
+
+The free plan sleeps after 15 minutes without visitors, and the next visit takes about a minute. To keep it awake, have an uptime monitor open `/api/health` every 5 to 10 minutes, or move to the paid Starter plan. Read [Before real people use it](#before-real-people-use-it) before sharing the link.
+
 ## Public demo
 
 After the tests pass on `main`, the same workflow publishes the screens to https://jack-enterprises.github.io/SevaLink/. It has no server, so it shows only sample workers and the help pages; signing in and booking need the running app.
