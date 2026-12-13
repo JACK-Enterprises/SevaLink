@@ -2,6 +2,8 @@
 
 **Find Work. Find Workers.** A platform that connects customers who need home services with approved workers: find someone nearby, agree a price, pay in two halves, and release the money with a 6-digit code.
 
+**Live app:** https://laboursathi.onrender.com (test version, hosted on Render)
+
 > **Payments are simulated**, and until you connect an SMS company, codes are not sent by text either. Read [Before real people use it](#before-real-people-use-it).
 
 ## Folders
