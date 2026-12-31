@@ -31,6 +31,11 @@ const send = (res: ServerResponse, status: number, body: unknown, headers: Recor
 
 const code = (err: unknown) => (err as { code?: string }).code;
 
+/** The database cannot be reached or will not let the app in, as opposed to a mistake in a query. */
+const offline = (err: unknown) =>
+  /^(ENOTFOUND|EAI_AGAIN|ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENETUNREACH|EHOSTUNREACH|CONNECT_TIMEOUT|CONNECTION_\w+|28P01|28000|XX000|57P0\d)$/.test(code(err) ?? "");
+const OFFLINE = "The app cannot reach its database right now. Please try again in a few minutes.";
+
 async function readJson(req: IncomingMessage, limit: number): Promise<Body> {
   // A JSON content type cannot be sent by another website without permission.
   must(req.headers["content-type"]?.startsWith("application/json"), "Send JSON.", 415);
@@ -147,7 +152,10 @@ async function health(res: ServerResponse) {
   }
 }
 
-/** Creates or upgrades the tables. Both files are safe to run again, and admin changes are kept. */
+/**
+ * Creates or upgrades the tables. Both files are safe to run again, and admin changes are kept.
+ * If the database cannot be reached, it tries again, so no restart is needed once it is back.
+ */
 async function prepareDatabase() {
   const sql = db();
   if (!sql) return;
@@ -156,6 +164,7 @@ async function prepareDatabase() {
     console.log("Database tables are up to date.");
   } catch (err) {
     console.error("Could not update the database:", (err as Error).message);
+    setTimeout(prepareDatabase, 30_000).unref();
   }
 }
 if (databaseProblem()) console.error(databaseProblem());
@@ -197,7 +206,7 @@ const server = createServer(async (req, res) => {
   } catch (err) {
     if (err instanceof RuleError) return send(res, err.status, { error: err.message });
     console.error("Server error:", (err as Error).message);
-    send(res, 503, { error: code(err) === "42P01" ? "The database has no tables yet. Run: npm run db:setup" : "Something went wrong. Please try again." });
+    send(res, 503, { error: offline(err) ? OFFLINE : code(err) === "42P01" ? "The database has no tables yet. Run: npm run db:setup" : "Something went wrong. Please try again." });
   }
 });
 // The web server in front keeps connections open for reuse. Closing them after Node's usual 5 seconds
