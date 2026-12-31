@@ -1,5 +1,5 @@
-# Builds and tests the app on every push, against a temporary database, then publishes
-# a sample-data demo to GitHub Pages. It never touches the real database.
+# Builds and type checks the app on every push, then publishes a sample-data demo to GitHub Pages.
+# It has no database. The end-to-end test runs against Supabase: npm test.
 name: Build, test and publish
 
 on:
@@ -15,24 +15,6 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 15
-
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_PASSWORD: throwaway-test-password
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U postgres"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 12
-
-    # The database above exists only for this run, so this password protects nothing.
-    env:
-      DATABASE_URL: postgresql://postgres@127.0.0.1:5432/postgres
-      DATABASE_PASSWORD: throwaway-test-password
 
     steps:
       - uses: actions/checkout@v7
@@ -50,17 +32,6 @@ jobs:
 
       - name: Check types
         run: npm run typecheck
-
-      - name: Create tables and sample data (twice, to prove it is safe to repeat)
-        working-directory: backend
-        run: |
-          node scripts/db-setup.mjs
-          node scripts/db-setup.mjs
-
-      - name: Start the backend and frontend, then test them
-        run: |
-          npm start > app.log 2>&1 &
-          npm test || { echo "--- app log"; cat app.log; exit 1; }
 
   site:
     name: Build the public demo

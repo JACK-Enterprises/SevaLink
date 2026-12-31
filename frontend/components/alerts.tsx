@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { BellRing } from "lucide-react";
 import { api, isDemoSite, useAction } from "@/lib/api";
+import { useT } from "@/lib/i18n";
 import { Button, Card, ErrorNote } from "./ui";
 
 const bytes = (key: string) => Uint8Array.from(atob(key.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0));
@@ -16,6 +17,7 @@ async function registration() {
 export function PhoneAlerts() {
   const [state, setState] = useState<"loading" | "unsupported" | "off" | "on">("loading");
   const action = useAction();
+  const t = useT();
 
   useEffect(() => {
     if (isDemoSite || !("serviceWorker" in navigator) || !("PushManager" in window)) return setState("unsupported");
@@ -45,9 +47,9 @@ export function PhoneAlerts() {
   return (
     <Card className="flex flex-wrap items-center gap-3">
       <BellRing aria-hidden className="size-6 shrink-0" />
-      <p className="min-w-40 flex-1 font-semibold">{state === "on" ? "Phone alerts are on for this device." : "Get an alert on this device when something happens."}</p>
+      <p className="min-w-40 flex-1 font-semibold">{t(state === "on" ? "Phone alerts are on for this device." : "Get an alert on this device when something happens.")}</p>
       <Button size="sm" variant={state === "on" ? "line" : "brand"} disabled={action.busy} onClick={state === "on" ? turnOff : turnOn}>
-        {state === "on" ? "Turn off" : "Turn on"}
+        {t(state === "on" ? "Turn off" : "Turn on")}
       </Button>
       {action.error && <ErrorNote>{action.error}</ErrorNote>}
     </Card>

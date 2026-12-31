@@ -12,6 +12,25 @@ export function AdminTitle({ title, children }: { title: string; children?: Reac
   );
 }
 
+/** A report as a spreadsheet file. Cells that a spreadsheet would run as a formula are made plain text. */
+export function CsvButton({ name, head, rows }: { name: string; head: string[]; rows: (string | number)[][] }) {
+  const cell = (v: string | number) => {
+    const text = String(v ?? "");
+    const safe = typeof v === "string" && /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
+    return `"${safe.replaceAll('"', '""')}"`;
+  };
+  const save = () => {
+    // The first character tells Excel the file is UTF-8, so names in Indian scripts stay readable.
+    const file = new Blob(["\uFEFF" + [head, ...rows].map((r) => r.map(cell).join(",")).join("\r\n")], { type: "text/csv;charset=utf-8" });
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(file);
+    link.download = `laboursathi-${name}-${new Date().toISOString().slice(0, 10)}.csv`;
+    link.click();
+    URL.revokeObjectURL(link.href);
+  };
+  return <Button size="sm" variant="line" disabled={!rows.length} onClick={save}>Download report (CSV)</Button>;
+}
+
 export function Table({ head, rows, numeric = [], caption, empty = "Nothing here yet." }: {
   head: string[];
   rows: React.ReactNode[][];

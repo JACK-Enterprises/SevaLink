@@ -1,27 +1,25 @@
 @import "tailwindcss";
 
-/* Bento system: see DESIGN.md. Black outline is the elevation; no shadows. */
+/* Royal blue and gold on white: see DESIGN.md. A navy outline is the elevation; no shadows. */
 @theme {
-  --font-sans: var(--font-inter), "Nirmala UI", system-ui, sans-serif;
+  --font-sans: var(--font-inter), "Nirmala UI", "Noto Sans Telugu", "Noto Sans Tamil", "Noto Sans Devanagari", system-ui, sans-serif;
 
-  --color-ink: #000000;
-  --color-ink-2: #5a5e52;
-  --color-line: #c7c8cb;
-  --color-ground: #f3f3f1;
-  --color-brand: #d2e823;
-  --color-brand-press: #c1d615;
-  --color-brand-tint: #ebffc5;
-  --color-good: #254f1a;
-  --color-good-tint: #e8efd6;
-  --color-bad: #780016;
-  --color-bad-tint: #fbe8ec;
+  --color-ink: #0a0f1f;
+  --color-ink-2: #4a5170;
+  --color-line: #cbd0e2;
+  --color-ground: #f3f5fb;
+  --color-brand: #f5b301;
+  --color-brand-press: #dfa200;
+  --color-brand-tint: #fff2c7;
+  --color-good: #14603a;
+  --color-good-tint: #e1f1e7;
+  --color-bad: #9b0f2e;
+  --color-bad-tint: #fdeaee;
 
-  --color-lavender: #e9c0e9;
-  --color-cobalt: #2665d6;
-  --color-cobalt-deep: #061492;
-  --color-maroon: #780016;
-  --color-forest: #254f1a;
-  --color-mustard: #d6a337;
+  --color-sky: #dbe4ff;
+  --color-royal: #1f43b8;
+  --color-navy: #0b1a5c;
+  --color-gold: #ffc933;
 
   --radius-control: 20px;
   --radius-card: 28px;
@@ -78,14 +76,10 @@ textarea::placeholder {
   font-variant-numeric: tabular-nums;
 }
 
-/* Map: quiet the tiles so pins and routes lead. */
+/* Map tiles stay in full colour, so streets and water are easy to tell apart. */
 .leaflet-container {
-  background: #e8efd6;
+  background: #dbe4ff;
   font-family: var(--font-sans);
-}
-
-.leaflet-tile-pane {
-  filter: grayscale(0.7) contrast(0.92) brightness(1.04);
 }
 
 /* The one authored moment: the completion code arrives digit by digit. */
@@ -161,7 +155,7 @@ textarea::placeholder {
     inset: 0 0 auto 0;
     z-index: 1200;
     height: 8px;
-    background: var(--color-cobalt-deep);
+    background: var(--color-navy);
     transform-origin: left;
     animation: grow-x linear both;
     animation-timeline: scroll();
@@ -173,3 +167,12 @@ textarea::placeholder {
     animation-range: 0 600px;
   }
 }
+
+/* A row of chips that scrolls sideways fades at the edge, so it is clear there is more. */
+.scroll-fade {
+  mask-image: linear-gradient(to right, transparent, #000 1rem, #000 calc(100% - 2.5rem), transparent);
+  scrollbar-width: none;
+}
+
+/* The home map slides under the sheet below it, so lift the zoom buttons clear of the sheet. */
+.leaflet-bottom.leaflet-left { bottom: 1.25rem; }

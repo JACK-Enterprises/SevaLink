@@ -5,6 +5,7 @@ import { useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { AdminTitle, Table, Waiting, useAdmin } from "@/components/admin";
 import { Card, cx } from "@/components/ui";
+import { useSession } from "@/lib/session";
 import { inr } from "@shared/money";
 
 type Overview = {
@@ -17,6 +18,7 @@ type Overview = {
 export default function Dashboard() {
   const { data: d, error } = useAdmin<Overview>("overview");
   const [hover, setHover] = useState(6);
+  const { fees } = useSession();
   if (!d) return <><AdminTitle title="Dashboard" /><Waiting error={error} /></>;
 
   const max = Math.max(1000, ...d.days.map((x) => x.value));
@@ -27,13 +29,13 @@ export default function Dashboard() {
     { href: "/admin/activity", label: "Suspicious events this week", n: d.suspicious },
   ];
   const stats: [string, string | number, string][] = [
-    ["Total platform revenue", inr(d.customerFee + d.workerFee), "bg-cobalt-deep text-white"],
-    ["Customer commission (1%)", inr(d.customerFee), "bg-brand"],
-    ["Worker commission (1%)", inr(d.workerFee), "bg-brand"],
+    ["Total platform revenue", inr(d.customerFee + d.workerFee), "bg-navy text-white"],
+    [`Customer commission (${fees.customer}% now)`, inr(d.customerFee), "bg-brand"],
+    [`Worker commission (${fees.worker}% now)`, inr(d.workerFee), "bg-brand"],
     ["Payment transactions", d.transactions, "bg-white"],
-    ["Total customers", d.customers, "bg-lavender"],
-    ["Registered workers", d.workers, "bg-lavender"],
-    ["Pending approvals", d.pending, "bg-mustard"],
+    ["Total customers", d.customers, "bg-sky"],
+    ["Registered workers", d.workers, "bg-sky"],
+    ["Pending approvals", d.pending, "bg-gold"],
     ["Verified workers", d.verified, "bg-white"],
     ["Rejected applications", d.rejected, "bg-white"],
     ["Total bookings", d.bookings, "bg-white"],
@@ -79,7 +81,7 @@ export default function Dashboard() {
           <div className="mt-4 flex h-48 items-stretch border-b-2 border-ink">
             {d.days.map((x, i) => (
               <button key={x.day} type="button" aria-label={`${x.day}: ${inr(x.value)}`} onMouseEnter={() => setHover(i)} onFocus={() => setHover(i)} onClick={() => setHover(i)} className="flex flex-1 items-end justify-center">
-                <span className={cx("w-6 rounded-t border-2 border-b-0 border-ink sm:w-8", i === hover ? "bg-brand" : "bg-cobalt")} style={{ height: `${(x.value / max) * 100}%` }} />
+                <span className={cx("w-6 rounded-t border-2 border-b-0 border-ink sm:w-8", i === hover ? "bg-brand" : "bg-royal")} style={{ height: `${(x.value / max) * 100}%` }} />
               </button>
             ))}
           </div>

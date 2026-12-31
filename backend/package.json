@@ -7,14 +7,13 @@
     "node": ">=24"
   },
   "scripts": {
-    "dev": "node --env-file-if-exists=.env.local --watch src/server.ts",
-    "start": "node --env-file-if-exists=.env.local src/server.ts",
+    "dev": "node --env-file-if-exists=.env --watch src/server.ts",
+    "start": "node --env-file-if-exists=.env src/server.ts",
     "typecheck": "tsc --noEmit",
-    "db:setup": "node --env-file=.env.local scripts/db-setup.mjs",
-    "db:connect": "node scripts/db-connect.mjs",
-    "db:accounts": "node --env-file=.env.local scripts/accounts.mjs",
-    "db:sample": "node --env-file=.env.local scripts/sample.mjs",
-    "admin:create": "node --env-file=.env.local scripts/admin.mjs"
+    "db:setup": "node --env-file=.env scripts/db-setup.mjs",
+    "db:accounts": "node --env-file=.env scripts/accounts.mjs",
+    "db:sample": "node --env-file=.env scripts/sample.mjs",
+    "admin:create": "node --env-file=.env scripts/admin.mjs"
   },
   "dependencies": {
     "postgres": "^4.3.0"

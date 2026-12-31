@@ -2,8 +2,8 @@ import type { Category, Rate, Unit } from "@shared/types";
 import { UNITS, unitLabel } from "@shared/types";
 import { inr } from "@shared/money";
 
-export const when = (iso: string) =>
-  new Date(iso).toLocaleString("en-IN", { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
+export const when = (iso: string, locale = "en-IN") =>
+  new Date(iso).toLocaleString(locale, { weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Asia/Kolkata" });
 
 /** The worker's lowest price, in words: "₹300 per hour". */
 export function fromPrice(rates: Rate[], categoryId = "") {

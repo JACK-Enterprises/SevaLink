@@ -13,7 +13,7 @@ try {
 } catch (err) {
   console.error(`Could not set up the database: ${err.message}`);
   if (/ENOTFOUND|ENETUNREACH|ETIMEDOUT|CONNECT_TIMEOUT/.test(`${err.code} ${err.message}`))
-    console.error("If your network has no IPv6, use the 'Session pooler' connection string from Supabase > Connect.");
+    console.error("Check the project is not paused. If your network has no IPv6, use the 'Session pooler' string from Supabase > Connect.");
   process.exitCode = 1;
 } finally {
   await sql.end({ timeout: 5 });

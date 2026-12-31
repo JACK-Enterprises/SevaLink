@@ -1,6 +1,6 @@
 "use client";
 
-import { AdminTitle, Table, Waiting, useAdmin } from "@/components/admin";
+import { AdminTitle, CsvButton, Table, Waiting, useAdmin } from "@/components/admin";
 import { Tag, stageTone } from "@/components/ui";
 import { inr } from "@shared/money";
 import { stageLabel, type Stage } from "@shared/types";
@@ -11,7 +11,10 @@ export default function Bookings() {
   const { data, error } = useAdmin<Row[]>("bookings");
   return (
     <>
-      <AdminTitle title="Bookings" />
+      <AdminTitle title="Bookings">
+        <CsvButton name="bookings" head={["Booking", "Date", "Customer", "Worker", "Service", "Emergency", "State", "Price"]}
+          rows={(data ?? []).map((b) => [b.id, b.when, b.customer, b.worker, b.service, b.emergency ? "yes" : "no", stageLabel[b.state], b.price ?? ""])} />
+      </AdminTitle>
       {!data ? <Waiting error={error} /> : (
         <Table caption="All bookings" head={["Booking", "Date", "Customer", "Worker", "Service", "State", "Price"]} numeric={[6]} empty="No bookings yet."
           rows={data.map((b) => [

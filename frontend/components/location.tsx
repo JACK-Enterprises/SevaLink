@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { LocateFixed } from "lucide-react";
+import { useT } from "@/lib/i18n";
 import { LiveMap } from "./map";
 import { Button } from "./ui";
 
@@ -52,17 +53,20 @@ export function useHere() {
 
 /** Saves the current place with a form, and shows it on a map so it can be checked. */
 export function LocationButton({ value, onChange }: { value: Spot; onChange: (v: Spot) => void }) {
-  const [message, setMessage] = useState("");
+  const [problem, setProblem] = useState("");
+  const [accuracy, setAccuracy] = useState<number>();
   const [busy, setBusy] = useState(false);
+  const t = useT();
   const ask = async () => {
     setBusy(true);
-    setMessage("");
+    setProblem("");
+    setAccuracy(undefined);
     try {
       const fix = await readLocation();
       onChange({ lat: fix.lat, lng: fix.lng });
-      setMessage(`Found you, to within about ${about(fix.accuracy)}. Check the dot on the map.`);
+      setAccuracy(fix.accuracy);
     } catch (err) {
-      setMessage((err as Error).message);
+      setProblem((err as Error).message);
     } finally {
       setBusy(false);
     }
@@ -71,12 +75,14 @@ export function LocationButton({ value, onChange }: { value: Spot; onChange: (v:
     <div>
       <Button variant="line" block disabled={busy} onClick={ask}>
         <LocateFixed aria-hidden className="size-4.5" />
-        {busy ? "Finding you…" : value ? "Location added. Update it" : "Use my current location"}
+        {t(busy ? "Finding you…" : value ? "Location added. Update it" : "Use my current location")}
       </Button>
-      <p role="status" className="mt-1 text-sm text-ink-2">{message || (value ? "Saved with your details." : "Needed to show how near you are.")}</p>
+      <p role="status" className="mt-1 text-sm text-ink-2">
+        {problem ? t(problem) : accuracy != null ? t("Found you, to within about {d}. Check the dot on the map.", { d: about(accuracy) }) : t(value ? "Saved with your details." : "Needed to show how near you are.")}
+      </p>
       {value && (
-        <div className="relative z-0 mt-2 h-40 overflow-hidden rounded-control border-2 border-ink">
-          <LiveMap center={[value.lat, value.lng]} pins={[]} />
+        <div className="relative z-0 mt-2 h-44 overflow-hidden rounded-control border-2 border-ink">
+          <LiveMap center={[value.lat, value.lng]} pins={[]} label={t("Your place")} />
         </div>
       )}
     </div>

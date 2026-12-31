@@ -13,7 +13,7 @@ self.addEventListener("push", (event) => {
       }
       await self.registration.showNotification("LabourSathi", {
         body: notice?.body ?? "You have a new update.",
-        icon: new URL("icon.svg", home).href,
+        icon: new URL("icon-192.png", home).href,
         tag: notice ? `notice-${notice.id}` : "notice",
         data: { url: new URL((notice?.link || "/notifications").replace(/^\//, ""), home).href },
       });

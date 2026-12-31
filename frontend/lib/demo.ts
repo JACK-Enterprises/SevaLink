@@ -21,22 +21,23 @@ export const defaultCategories: Category[] = [
 ];
 
 const worker = (id: string, name: string, categoryId: string, fixed: number, km: number, pos: [number, number], years: number, about: string): WorkerCard => ({
-  id, name, photoId: null, city: "Chennai", about, skills: about, years, languages: "Tamil, English", online: true, availableNow: true,
+  id, name, photoId: null, city: "Kandukur", about, skills: about, years, languages: "Telugu, English", online: true, availableNow: true,
   rating: 4.7, reviews: 12, jobs: 30, km, pos, favourite: false, rates: [{ categoryId, hourly: null, daily: null, fixed }],
   badges: { id: true, address: true, skills: true, police: false },
 });
 
+// One made-up town for every sample: Kandukur, Andhra Pradesh.
 const workers = [
-  worker("sample-1", "Ramesh Kumar", "electrician", 500, 0.9, [13.0418, 80.2341], 9, "House wiring, fans and inverters."),
-  worker("sample-2", "Salma Begum", "cleaning", 800, 1.4, [13.0374, 80.2302], 7, "Deep cleaning and daily housework."),
-  worker("sample-3", "Joseph D'Souza", "plumber", 400, 2.1, [13.0475, 80.2409], 11, "Leaks, drains, motors and tanks."),
-  worker("sample-4", "Murugan S", "carpenter", 700, 3.4, [13.0339, 80.2496], 14, "Doors, wardrobes and shelves."),
+  worker("sample-1", "Ramesh Kumar", "electrician", 500, 0.9, [15.2165, 79.9042], 9, "House wiring, fans and inverters."),
+  worker("sample-2", "Salma Begum", "cleaning", 800, 1.4, [15.2112, 79.9003], 7, "Deep cleaning and daily housework."),
+  worker("sample-3", "Venkata Rao", "plumber", 400, 2.1, [15.2231, 79.9108], 11, "Leaks, drains, motors and tanks."),
+  worker("sample-4", "Suresh Varma", "carpenter", 700, 3.4, [15.2041, 79.9207], 14, "Doors, wardrobes and shelves."),
 ];
 
 export function demoGet(path: string): unknown {
   const url = new URL(path, "http://demo/");
   const name = url.pathname.slice(1);
-  if (name === "me") return { user: null, unread: 0, worker: null };
+  if (name === "me") return { user: null, unread: 0, messages: 0, worker: null };
   if (name === "catalog") return { categories: defaultCategories, announcements: [] };
   if (name === "workers") {
     const cat = url.searchParams.get("cat");

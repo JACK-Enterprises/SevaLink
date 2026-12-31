@@ -12,8 +12,7 @@
     "build": "npm run build -w frontend",
     "typecheck": "npm run typecheck --workspaces",
     "db:setup": "npm run db:setup -w backend",
-    "db:connect": "npm run db:connect -w backend",
-    "test": "node backend/scripts/test-api.mjs",
+    "test": "node --env-file=backend/.env backend/scripts/test-run.mjs",
     "db:accounts": "npm run db:accounts -w backend --",
     "db:sample": "npm run db:sample -w backend",
     "admin:create": "npm run admin:create -w backend"

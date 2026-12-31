@@ -9,5 +9,5 @@ const icons: Record<string, LucideIcon> = {
 };
 export const iconFor = (name: string) => icons[name] ?? Wrench;
 
-const tiles = ["bg-brand text-ink", "bg-cobalt-deep text-white", "bg-mustard text-ink", "bg-maroon text-white", "bg-lavender text-ink", "bg-forest text-white"];
+const tiles = ["bg-brand text-ink", "bg-navy text-white", "bg-sky text-ink", "bg-royal text-white", "bg-gold text-ink", "bg-white text-ink"];
 export const tileFor = (index: number) => tiles[index % tiles.length];

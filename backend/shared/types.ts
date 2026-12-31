@@ -10,6 +10,21 @@ export type Stage =
 export const UNITS: Unit[] = ["hourly", "daily", "fixed"];
 export const unitLabel: Record<Unit, string> = { hourly: "per hour", daily: "per day", fixed: "per job" };
 export const PAY_METHODS = ["UPI", "Google Pay", "PhonePe", "Paytm", "Debit card", "Credit card", "Net banking"] as const;
+/** Offered for the second half only, when the admin allows it. */
+export const CASH = "Cash";
+/** Money the customer added earlier. */
+export const WALLET = "Wallet";
+export const WALLET_TOPUP_MIN = 100;
+export const WALLET_TOPUP_MAX = 10000;
+export const WALLET_MAX = 20000;
+export type Wallet = { balance: number; entries: { id: number; amount: number; note: string; booking: string | null; when: string }[] };
+
+export type Inbox = {
+  threads: { id: string; categoryName: string; other: string; photoId: string | null; state: Stage; text: string; amount: number | null; mine: boolean; when: string; unread: number }[];
+  support: { text: string; open: boolean } | null;
+};
+export type SupportItem = { id: number; booking: string | null; reason: string; status: string; resolution: string; when: string };
+export type Fees = { customer: number; worker: number; cash: boolean };
 
 export const stageLabel: Record<Stage, string> = {
   negotiating: "Waiting for a reply",
@@ -56,7 +71,7 @@ export type MyWorker = {
   emergencyName: string; emergencyPhone: string; payoutKind: "upi" | "bank" | null; payoutHint: string;
   kycName: string; kycLast4: string; kycSent: boolean; kycDone: boolean;
   addressChecked: boolean; skillsChecked: boolean; policeChecked: boolean;
-  rates: Rate[]; portfolio: Photo[]; missing: string[];
+  rates: Rate[]; portfolio: Photo[]; certificates: Photo[]; missing: string[];
 };
 
 export type ChatItem = {
@@ -65,8 +80,8 @@ export type ChatItem = {
 };
 
 export type BookingRow = {
-  id: string; categoryName: string; other: string; state: Stage; kind: "instant" | "scheduled";
-  emergency: boolean; when: string; price: number;
+  id: string; workerId: string; categoryName: string; other: string; state: Stage; kind: "instant" | "scheduled";
+  emergency: boolean; when: string; price: number; unit: Unit; units: number; km: number | null;
 };
 
 export type Booking = {
@@ -77,8 +92,16 @@ export type Booking = {
   otp: string | null; otpTries: number; chat: ChatItem[]; photos: Photo[];
   /** Where the worker on the way is, if they are sharing it. Customer only. */
   mover: [number, number] | null;
-  refund: { amount: number; status: string } | null; cancelFee: number; canReportNoShow: boolean;
+  refund: { amount: number; status: string; toWallet: number } | null; cancelFee: number; canReportNoShow: boolean;
+  categoryId: string | null; workerId: string;
+  /** The worker's working days and hours, for picking a new time. */
+  hours: { days: number[]; start: string; end: string } | null;
+  /** A new time one side asked for and the other has not answered. */
+  reschedule: { at: string; mine: boolean } | null;
+  work: { before: Photo[]; after: Photo[]; arrivedAt: string | null; doneAt: string | null };
+  walletBalance: number | null;
   reviewed: boolean; problem: { reason: string; status: string; resolution: string } | null; note: string;
+  customerPct: number; workerPct: number; extras: number; extrasNote: string; cashAllowed: boolean; paidCash: boolean;
 };
 
-export type Notice = { id: number; body: string; link: string; seen: boolean; when: string };
+export type Notice = { id: number; body: string; link: string; seen: boolean; when: string; who: string | null; photoId: string | null };

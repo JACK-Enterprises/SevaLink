@@ -1,16 +1,20 @@
 // The database connection.
 import postgres from "postgres";
+import { databaseSettings } from "./database-url.ts";
 
 export type Sql = ReturnType<typeof postgres>;
 export type Tx = postgres.TransactionSql;
 const store = globalThis as unknown as { laboursathiSql?: Sql };
 
 function settings() {
-  const url = process.env.DATABASE_URL;
-  if (!url) return null;
-  const parsed = new URL(url);
-  const password = process.env.DATABASE_PASSWORD || decodeURIComponent(parsed.password);
-  return password ? { url, password, local: ["localhost", "127.0.0.1"].includes(parsed.hostname) } : null;
+  const s = databaseSettings();
+  return "problem" in s ? null : s;
+}
+
+/** Why there is no database, in words that are safe to print. Empty when it is set up. */
+export function databaseProblem() {
+  const s = databaseSettings();
+  return "problem" in s ? s.problem : "";
 }
 
 /** null means no database is set up. */
@@ -19,11 +23,13 @@ export function db(): Sql | null {
   if (!s) return null;
   store.laboursathiSql ??= postgres(s.url, {
     password: s.password,
-    ssl: s.local ? false : "require",
+    ssl: "require",
     max: Number(process.env.DATABASE_POOL) || 5,
     prepare: false, // required by Supabase's connection pooler
     connect_timeout: 10,
     onnotice: () => {},
+    // The test run keeps its data in a schema of its own, away from the real tables.
+    ...(process.env.DB_SCHEMA ? { connection: { search_path: process.env.DB_SCHEMA } } : {}),
   });
   return store.laboursathiSql;
 }

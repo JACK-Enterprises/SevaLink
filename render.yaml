@@ -1,5 +1,5 @@
 # Runs the whole app (screens and API) as one web service on Render.
-# On Render: New > Blueprint > pick this repository, then type the two database values.
+# On Render: New > Blueprint > pick this repository, then type DATABASE_URL.
 services:
   - type: web
     name: laboursathi
@@ -15,8 +15,6 @@ services:
         value: "24"
       # Supabase > Connect > "Session pooler" (the direct db.* address does not work from Render).
       - key: DATABASE_URL
-        sync: false
-      - key: DATABASE_PASSWORD
         sync: false
       - key: COOKIE_SECURE
         value: "true"

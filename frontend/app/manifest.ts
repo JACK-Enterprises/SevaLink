@@ -12,7 +12,15 @@ export default function manifest(): MetadataRoute.Manifest {
     start_url: `${base}/customer`,
     display: "standalone",
     background_color: "#ffffff",
-    theme_color: "#d2e823",
-    icons: [{ src: `${base}/icon.svg`, sizes: "any", type: "image/svg+xml" }],
+    theme_color: "#0b1a5c",
+    id: `${base}/customer`,
+    orientation: "portrait",
+    categories: ["business", "lifestyle"],
+    icons: [
+      { src: `${base}/icon.svg`, sizes: "any", type: "image/svg+xml" },
+      { src: `${base}/icon-192.png`, sizes: "192x192", type: "image/png" },
+      { src: `${base}/icon-512.png`, sizes: "512x512", type: "image/png" },
+      { src: `${base}/icon-maskable-512.png`, sizes: "512x512", type: "image/png", purpose: "maskable" },
+    ],
   };
 }

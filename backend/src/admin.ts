@@ -2,7 +2,9 @@
 import type { Sql } from "./db.ts";
 import { int, log, must, notify, text, type Body } from "./rules.ts";
 import { categoryRows } from "./workers.ts";
-import { reference, settings } from "./bookings.ts";
+import { settings } from "./bookings.ts";
+import { reference, refund } from "./wallet.ts";
+import { split } from "../shared/money.ts";
 import type { User } from "../shared/types.ts";
 
 const day = (sql: Sql, column: string) => sql`to_char(${sql(column)} at time zone 'Asia/Kolkata', 'DD Mon YYYY')`;
@@ -47,7 +49,8 @@ async function workers(sql: Sql) {
            coalesce((select json_agg(json_build_object('name', c.name, 'hourly', r.hourly, 'daily', r.daily, 'fixed', r.fixed) order by c.sort)
                      from ls_rates r join ls_categories c on c.id = r.category_id where r.worker_id = u.id), '[]') as rates,
            (select f.id from ls_files f where f.owner_id = u.id and f.kind = 'idcard' limit 1) as "idCard",
-           coalesce((select json_agg(f.id) from ls_files f where f.owner_id = u.id and f.kind = 'portfolio'), '[]') as portfolio
+           coalesce((select json_agg(f.id) from ls_files f where f.owner_id = u.id and f.kind = 'portfolio'), '[]') as portfolio,
+           coalesce((select json_agg(json_build_object('id', f.id, 'caption', f.caption)) from ls_files f where f.owner_id = u.id and f.kind = 'certificate'), '[]') as certificates
     from ls_workers w join ls_users u on u.id = w.user_id
     order by (w.status = 'pending') desc, w.submitted_at desc nulls last, u.created_at desc limit 200`;
 }
@@ -71,10 +74,10 @@ const payments = (sql: Sql) => sql`
 const complaints = (sql: Sql) => sql`
   select x.id::int, x.kind, x.reason, x.status, x.resolution, x.booking_id as booking, u.name as "by", u.role as "byRole",
          ${day(sql, "x.created_at")} as "when", b.price, b.state, c.name as customer, w.name as worker,
-         (select coalesce(sum(amount), 0) from ls_payments p where p.booking_id = b.id and p.kind in ('advance','final'))::int as paid,
+         (select coalesce(sum(amount), 0) from ls_payments p where p.booking_id = b.id and p.kind in ('advance','final') and p.status <> 'cash')::int as paid,
          coalesce((select json_agg(json_build_object('from', m.sender, 'text', m.body, 'amount', m.amount) order by m.id)
                    from ls_messages m where m.booking_id = b.id), '[]') as chat,
-         coalesce((select json_agg(f.id) from ls_files f where f.booking_id = b.id), '[]') as photos
+         coalesce((select json_agg(f.id order by f.created_at) from ls_files f where f.booking_id = b.id), '[]') as photos
   from ls_complaints x join ls_users u on u.id = x.user_id
   left join ls_bookings b on b.id = x.booking_id
   left join ls_users c on c.id = b.customer_id left join ls_users w on w.id = b.worker_id
@@ -212,6 +215,9 @@ export async function change(sql: Sql, me: User, a: Body) {
         cancel_fee_percent: int(a.cancel_fee_percent, 0, 50, "Cancellation fee percent"),
         free_cancel_minutes: int(a.free_cancel_minutes, 0, 1440, "Free cancellation minutes"),
         no_show_minutes: int(a.no_show_minutes, 5, 1440, "Late arrival minutes"),
+        customer_fee_percent: int(a.customer_fee_percent, 0, 10, "Customer commission percent"),
+        worker_fee_percent: int(a.worker_fee_percent, 0, 10, "Worker commission percent"),
+        cash_allowed: int(a.cash_allowed, 0, 1, "Cash payment"),
       };
       for (const [key, value] of Object.entries(next)) await sql`update ls_settings set value = ${value} where key = ${key}`;
       break;
@@ -233,17 +239,19 @@ async function resolve(sql: Sql, a: Body) {
       const percent = int(a.refundPercent, 0, 100, "Refund percent");
       const [b] = await tx`select * from ls_bookings where id = ${x.booking_id} and state = 'disputed' for update`;
       must(b, "That booking is not on hold.");
-      const [p] = await tx`select coalesce(sum(amount), 0)::int as paid from ls_payments where booking_id = ${b.id} and kind in ('advance','final')`;
+      // Cash is already with the worker, so only money held by the app is shared out.
+      const [p] = await tx`select coalesce(sum(amount), 0)::int as paid, bool_or(kind = 'final') as "bothHalves"
+        from ls_payments where booking_id = ${b.id} and kind in ('advance','final') and status <> 'cash'`;
       const back = Math.round((p.paid * percent) / 100);
       const kept = p.paid - back;
-      if (back > 0)
-        await tx`insert into ls_payments (booking_id, kind, amount, status, reference) values (${b.id}, 'refund', ${back}, 'processing', ${reference()})`;
+      await refund(tx, b.id, back);
       if (kept > 0) {
-        const fee = Math.round(b.price * 0.01);
-        const work = Math.round((kept * b.price) / (b.price + fee));
-        const workerFee = Math.round(work * 0.01);
+        // Commission is taken on the share that is kept, in the same proportion as the full job.
+        const s = split(b.price, b.customer_pct, b.worker_pct, p.bothHalves ? b.extras : 0);
+        const fee = Math.min(kept, Math.round((kept * s.fee) / s.clientTotal));
+        const workerFee = Math.min(kept - fee, Math.round((kept * s.workerFee) / s.clientTotal));
         await tx`insert into ls_payments (booking_id, kind, amount, fee_customer, fee_worker, status, reference)
-                 values (${b.id}, 'payout', ${work - workerFee}, ${kept - work}, ${workerFee}, 'queued', ${reference()})`;
+                 values (${b.id}, 'payout', ${kept - fee - workerFee}, ${fee}, ${workerFee}, 'queued', ${reference()})`;
       }
       await tx`update ls_bookings set state = ${percent === 100 ? "cancelled" : "completed"}, closed_note = ${resolution}, updated_at = now() where id = ${b.id}`;
       await notify(tx, b.customer_id, `Support decided on ${b.id}: ${resolution}`, `/customer/booking?id=${b.id}`);

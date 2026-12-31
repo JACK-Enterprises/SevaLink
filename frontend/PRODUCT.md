@@ -13,7 +13,7 @@ Next.js (App Router) + TypeScript + Tailwind CSS, with a Node API and PostgreSQL
 ## Users
 
 - Customer: someone at home in an Indian city who needs an electrician, plumber, carpenter, painter, cleaner or other help, often on a mid-range or low-end Android phone.
-- Worker: a skilled or general worker who gets jobs on their phone, often outdoors, who may prefer Tamil or another local language.
+- Worker: a skilled or general worker who gets jobs on their phone, often outdoors, who may prefer Telugu, Tamil or Hindi.
 - Admin: the operator at a desktop who approves workers, settles problems and watches payments.
 
 ## Product Purpose
@@ -29,12 +29,12 @@ Worker-set hourly, daily or fixed rates with optional bargaining, two-stage paym
 - Three roles, enforced on the server; the screens only hide what the server refuses.
 - Workers appear only after admin approval. Admin sets price limits and cancellation rules.
 - Phone numbers and street addresses are not shown before they are needed.
-- Payments are simulated. SMS codes are too until a provider is set. Identity is checked by an admin from a photo of the ID.
+- Payments are simulated. SMS codes are too until a provider is set. Identity is checked by an admin from a photo of the ID; the "test e-KYC" button is a stand-in and is off in live mode.
 
 ## Brand Commitments
 
 - Name: LabourSathi (from the requirements, 12 Dec 2026). Domain and trademark not checked.
-- Look: keep the existing outline style and lime palette (see DESIGN.md). The requirements mention royal blue and gold; on 12 Dec 2026 the owner asked for the current colours and style to stay.
+- Look: royal blue, gold and white, from the partner requirements and UI review (see DESIGN.md). This replaces the earlier lime palette.
 
 ## Evidence on Hand
 
@@ -49,4 +49,4 @@ No real users, reviews or workers. Sample accounts are made up.
 
 ## Accessibility & Inclusion
 
-WCAG AA contrast, large touch targets, readable outdoors. English first, Tamil planned.
+WCAG AA contrast, large touch targets, readable outdoors. English, Telugu, Tamil and Hindi. The translations have not yet been checked by native speakers.

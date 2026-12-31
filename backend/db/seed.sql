@@ -19,5 +19,8 @@ on conflict (id) do nothing;
 insert into ls_settings (key, value) values
   ('cancel_fee_percent', 10),
   ('free_cancel_minutes', 10),
-  ('no_show_minutes', 30)
+  ('no_show_minutes', 30),
+  ('customer_fee_percent', 1),
+  ('worker_fee_percent', 1),
+  ('cash_allowed', 0)
 on conflict (key) do nothing;

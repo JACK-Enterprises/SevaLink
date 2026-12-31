@@ -6,7 +6,7 @@ import { AppShell } from "@/components/shell";
 
 const nav = [
   { href: "/worker", label: "Home", icon: House },
-  { href: "/worker/jobs", label: "Jobs", icon: Briefcase },
+  { href: "/worker/jobs", label: "Jobs", icon: Briefcase, also: ["/worker/job"] },
   { href: "/worker/earnings", label: "Earnings", icon: IndianRupee },
   { href: "/worker/profile", label: "Profile", icon: Wrench },
   { href: "/worker/account", label: "Account", icon: UserRound },

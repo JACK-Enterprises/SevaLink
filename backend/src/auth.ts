@@ -8,8 +8,8 @@ import type { User } from "../shared/types.ts";
 
 const DAYS = 30;
 const sha = (v: string) => createHash("sha256").update(v).digest("hex");
-type Purpose = "register" | "reset";
-// A code made for one purpose does not work for the other.
+type Purpose = "register" | "reset" | "login";
+// A code made for one purpose does not work for another.
 const otpHash = (purpose: Purpose, mobile: string, code: string) => createHmac("sha256", appSecret()).update(`${purpose}:${mobile}:${code}`).digest("hex");
 
 // Every SMS costs money, so all numbers together also have an hourly limit.
@@ -21,7 +21,7 @@ function withinDailyBudget() {
 
 export async function sendOtp(sql: Sql, body: Body) {
   const mobile = phone(body.phone);
-  const purpose: Purpose = body.purpose === "reset" ? "reset" : "register";
+  const purpose: Purpose = body.purpose === "reset" || body.purpose === "login" ? body.purpose : "register";
   const provider = smsProvider();
   must(provider || !live(), "Sign-up is closed: no SMS company is set up.", 503);
   const code = String(randomInt(0, 1_000_000)).padStart(6, "0");
@@ -37,17 +37,17 @@ export async function sendOtp(sql: Sql, body: Body) {
     await log(sql, null, "otp-limit", `Too many codes asked for a number ending ${mobile.slice(-4)}`, true);
     throw new RuleError("Too many codes asked. Try again in an hour.", 429);
   }
-  // A reset code goes only to a number that has an account. The answer is the same either way.
-  const skip = purpose === "reset" && !(await sql`select 1 from ls_users where phone = ${mobile} and role <> 'admin' and not blocked`).length;
+  // A reset or log-in code goes only to a number that has an account. The answer is the same either way.
+  const skip = purpose !== "register" && !(await sql`select 1 from ls_users where phone = ${mobile} and role <> 'admin' and not blocked`).length;
   if (provider && !skip) {
     must(withinDailyBudget(), "Too many messages just now. Try again later.", 429);
     await sendCode(mobile, code);
   }
   if (provider) return { sent: true };
-  // Test mode. A sign-up code is shown on screen. A reset code never is, because it opens an
+  // Test mode. A sign-up code is shown on screen. A reset or log-in code never is, because it opens an
   // existing account: it is printed in the server's own window for whoever runs the app.
   if (purpose === "register") return { sent: true, demoCode: code };
-  if (!skip) console.log(`Test mode: password reset code for ${mobile} is ${code}`);
+  if (!skip) console.log(`Test mode: ${purpose} code for ${mobile} is ${code}`);
   return { sent: true };
 }
 
@@ -56,6 +56,17 @@ async function useOtp(sql: Sql, purpose: Purpose, mobile: string, code: unknown)
   must(row, "That code has expired. Ask for a new one.");
   must(row.tries <= 5, "Too many wrong tries. Ask for a new code.", 429);
   must(typeof code === "string" && otpHash(purpose, mobile, code) === row.code_hash, "That code is not right.");
+}
+
+/** Logging in with a code sent by SMS. Admins always use their password. */
+export async function loginWithCode(sql: Sql, body: Body) {
+  const mobile = phone(body.phone);
+  await useOtp(sql, "login", mobile, body.code);
+  const [u] = await sql`select id from ls_users where phone = ${mobile} and role <> 'admin' and not blocked`;
+  must(u, "That code is not right.");
+  await sql`delete from ls_otps where phone = ${mobile}`;
+  failed.delete(mobile);
+  return u.id as string;
 }
 
 /** A new password for someone who forgot it, proved by a code sent to their phone. */
@@ -87,6 +98,7 @@ export async function register(sql: Sql, body: Body) {
   const pin = text(body.pin, 6, "your PIN code");
   must(/^[1-9]\d{5}$/.test(pin), "A PIN code has 6 digits.");
   const pos = coords(body.lat, body.lng);
+  const idLast4 = typeof body.idLast4 === "string" && /^\d{4}$/.test(body.idLast4) && role === "customer" ? body.idLast4 : "";
 
   const [taken] = await sql`select 1 from ls_users where phone = ${mobile}`;
   must(!taken, "That mobile number already has an account. Log in instead.");
@@ -94,9 +106,9 @@ export async function register(sql: Sql, body: Body) {
 
   return sql.begin(async (tx) => {
     const [user] = await tx`
-      insert into ls_users (role, name, phone, email, password, address, city, pin, lat, lng, location_verified)
+      insert into ls_users (role, name, phone, email, password, address, city, pin, lat, lng, location_verified, id_last4)
       values (${role}, ${name}, ${mobile}, ${email}, ${hashPassword(password)}, ${address}, ${city}, ${pin},
-              ${pos?.[0] ?? null}, ${pos?.[1] ?? null}, ${Boolean(pos)})
+              ${pos?.[0] ?? null}, ${pos?.[1] ?? null}, ${Boolean(pos)}, ${idLast4})
       returning id`;
     if (role === "worker") await tx`insert into ls_workers (user_id) values (${user.id})`;
     await tx`delete from ls_otps where phone = ${mobile}`;

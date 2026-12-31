@@ -12,7 +12,7 @@ type Applicant = {
   locationVerified: boolean; blocked: boolean; status: WorkerStatus; rejectReason: string; about: string; skills: string;
   years: number; languages: string; emergencyName: string; emergencyPhone: string; payoutHint: string;
   kycName: string; kycLast4: string; kycRef: string | null; idCard: string | null; addressChecked: boolean; skillsChecked: boolean; policeChecked: boolean;
-  rates: ({ name: string } & Record<Unit, number | null>)[]; portfolio: string[];
+  rates: ({ name: string } & Record<Unit, number | null>)[]; portfolio: string[]; certificates: { id: string; caption: string }[];
 };
 
 const tabs: [WorkerStatus, string][] = [["pending", "Waiting"], ["approved", "Approved"], ["rejected", "Rejected"], ["draft", "Not finished"]];
@@ -52,12 +52,12 @@ function One({ w, busy, change }: { w: Applicant; busy: boolean; change: (body: 
     <Card className="space-y-3">
       <div className="flex flex-wrap items-center gap-3">
         <Avatar name={w.name} photoId={w.photoId} size={64} />
-        <div className="min-w-0 flex-1">
+        <div className="min-w-48 flex-1">
           <h2 className="text-xl font-bold">{w.name}</h2>
           <p className="tabular text-ink-2">+91 {w.phone} · {w.email}</p>
         </div>
         {w.blocked && <Tag tone="bad">Blocked</Tag>}
-        <Tag tone={w.kycRef ? "good" : "warn"}>{w.kycRef ? "ID checked" : w.idCard ? "ID to check" : "No ID sent"}</Tag>
+        <Tag tone={w.kycRef ? "good" : "warn"}>{w.kycRef?.startsWith("TEST-") ? "Test e-KYC (not a real check)" : w.kycRef ? "ID checked" : w.idCard ? "ID to check" : "No ID sent"}</Tag>
       </div>
       <div className="grid gap-x-8 md:grid-cols-2">
         <div>
@@ -90,6 +90,15 @@ function One({ w, busy, change }: { w: Applicant; busy: boolean; change: (body: 
         </div>
       )}
       {w.portfolio.length > 0 && <div className="max-w-md"><Photos photos={w.portfolio.map((id) => ({ id }))} /></div>}
+
+      {w.certificates.length > 0 && (
+        <div>
+          <h3 className="mb-1 font-bold">Certificates</h3>
+          <ul className="flex flex-wrap gap-x-4 gap-y-1">
+            {w.certificates.map((c) => <li key={c.id}><a href={photoUrl(c.id)} target="_blank" rel="noreferrer" className="font-semibold underline">{c.caption || "Certificate"}</a></li>)}
+          </ul>
+        </div>
+      )}
 
       {(w.status === "pending" || w.status === "approved") && (
         <>

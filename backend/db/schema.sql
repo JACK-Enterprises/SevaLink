@@ -223,8 +223,9 @@ create table if not exists ls_activity (
 
 -- Later additions, written so that running this again upgrades an older database.
 -- "idcard" is the photo of an ID that an admin looks at. It is deleted once the worker is approved.
+-- "certificate" is a PDF or picture only the worker and the admin can open.
 alter table ls_files drop constraint if exists ls_files_kind_check;
-alter table ls_files add constraint ls_files_kind_check check (kind in ('photo','portfolio','booking','idcard'));
+alter table ls_files add constraint ls_files_kind_check check (kind in ('photo','portfolio','booking','idcard','certificate','before','after'));
 
 -- Where the worker is while on the way. Cleared on arrival.
 alter table ls_bookings add column if not exists worker_lat double precision;
@@ -264,3 +265,37 @@ alter table ls_notifications enable row level security;
 alter table ls_announcements enable row level security;
 alter table ls_settings enable row level security;
 alter table ls_activity enable row level security;
+
+-- Commission is set by the admin. Each booking keeps the percentages it was made with.
+alter table ls_bookings add column if not exists customer_pct int not null default 1;
+alter table ls_bookings add column if not exists worker_pct int not null default 1;
+-- Material or parts the worker bought. Paid with the second half, without commission.
+alter table ls_bookings add column if not exists extras int not null default 0;
+alter table ls_bookings add column if not exists extras_note text not null default '';
+
+-- Only the last 4 digits of a customer's optional ID are ever received.
+alter table ls_users add column if not exists id_last4 text not null default '';
+
+-- A new time one side asked for. The booking keeps its old time until the other side agrees.
+alter table ls_bookings add column if not exists resched_at timestamptz;
+alter table ls_bookings add column if not exists resched_by text check (resched_by in ('customer','worker'));
+-- When the worker arrived and finished, for the time-on-site clock.
+alter table ls_bookings add column if not exists arrived_at timestamptz;
+alter table ls_bookings add column if not exists done_at timestamptz;
+-- The newest message each side has opened.
+alter table ls_bookings add column if not exists customer_read bigint not null default 0;
+alter table ls_bookings add column if not exists worker_read bigint not null default 0;
+
+-- The customer's wallet. The balance is the sum of the rows: money in is positive, spending is negative.
+create table if not exists ls_wallet (
+  id bigint generated always as identity primary key,
+  user_id uuid not null references ls_users on delete cascade,
+  amount int not null check (amount <> 0),
+  note text not null,
+  booking_id text references ls_bookings on delete set null,
+  method text not null default '',
+  reference text not null default '',
+  created_at timestamptz not null default now()
+);
+create index if not exists ls_wallet_user on ls_wallet (user_id, id desc);
+alter table ls_wallet enable row level security;

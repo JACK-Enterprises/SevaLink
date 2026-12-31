@@ -1,17 +1,15 @@
 // The database connection for the setup scripts.
 import postgres from "postgres";
+import { databaseSettings } from "../src/database-url.ts";
 
 export function connect() {
-  const url = process.env.DATABASE_URL;
-  if (!url) {
-    console.error("DATABASE_URL is missing. Copy backend/.env.example to backend/.env.local and fill it in.");
+  const s = databaseSettings();
+  if ("problem" in s) {
+    console.error(s.problem);
     process.exit(1);
   }
-  const password = process.env.DATABASE_PASSWORD || decodeURIComponent(new URL(url).password);
-  if (!password) {
-    console.error("No database password. Run: npm run db:connect");
-    process.exit(1);
-  }
-  const local = ["localhost", "127.0.0.1"].includes(new URL(url).hostname);
-  return postgres(url, { password, ssl: local ? false : "require", max: 1, prepare: false, connect_timeout: 15, onnotice: () => {} });
+  return postgres(s.url, {
+    password: s.password, ssl: "require", max: 1, prepare: false, connect_timeout: 15, onnotice: () => {},
+    ...(process.env.DB_SCHEMA ? { connection: { search_path: process.env.DB_SCHEMA } } : {}),
+  });
 }

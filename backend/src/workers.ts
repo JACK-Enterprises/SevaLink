@@ -2,6 +2,7 @@
 import { createCipheriv, createHash, randomBytes } from "node:crypto";
 import { appSecret, type Sql } from "./db.ts";
 import { coords, int, log, must, notify, phone, text, type Body } from "./rules.ts";
+import { live } from "./sms.ts";
 import { UNITS, type MyWorker, type Rate, type User, type WorkerCard, type WorkerDetail } from "../shared/types.ts";
 
 export const categoryRows = (sql: Sql, all = false) => sql`
@@ -14,7 +15,10 @@ export async function catalog(sql: Sql, me: User | null) {
   const announcements = await sql`
     select id::int, title, body, audience, active from ls_announcements
     where active and audience in ('all', ${me?.role ?? "all"}) order by id desc limit 3`;
-  return { categories: await categoryRows(sql), announcements };
+  const s = await sql`select key, value from ls_settings`;
+  const set = Object.fromEntries(s.map((r) => [r.key, r.value]));
+  const fees = { customer: set.customer_fee_percent ?? 1, worker: set.worker_fee_percent ?? 1, cash: set.cash_allowed === 1 };
+  return { categories: await categoryRows(sql), announcements, fees };
 }
 
 /** Is the worker inside their own working days and hours right now (India time)? */
@@ -24,7 +28,7 @@ const openNow = (days: number[], start: string, end: string) => {
   return days.includes(now.getUTCDay()) && (start <= end ? time >= start && time <= end : time >= start || time <= end);
 };
 
-const distance = (a: [number, number], b: [number, number]) => {
+export const distance = (a: [number, number], b: [number, number]) => {
   const rad = (d: number) => (d * Math.PI) / 180;
   const h = Math.sin(rad(b[0] - a[0]) / 2) ** 2 + Math.cos(rad(a[0])) * Math.cos(rad(b[0])) * Math.sin(rad(b[1] - a[1]) / 2) ** 2;
   return Math.round(12742 * Math.asin(Math.sqrt(h)) * 10) / 10;
@@ -136,6 +140,7 @@ export async function myWorker(sql: Sql, me: User): Promise<MyWorker> {
   const [w] = await sql`select * from ls_workers where user_id = ${me.id}`;
   const rates = (await sql`select category_id as "categoryId", hourly, daily, fixed from ls_rates where worker_id = ${me.id}`) as unknown as Rate[];
   const portfolio = (await portfolioRows(sql, me.id)) as unknown as MyWorker["portfolio"];
+  const certificates = (await sql`select id, caption from ls_files where owner_id = ${me.id} and kind = 'certificate' order by created_at`) as unknown as MyWorker["certificates"];
   const [idCard] = await sql`select 1 from ls_files where owner_id = ${me.id} and kind = 'idcard'`;
   const idSent = Boolean(w.kyc_ref || (idCard && w.kyc_name));
   const missing = [
@@ -155,7 +160,7 @@ export async function myWorker(sql: Sql, me: User): Promise<MyWorker> {
     emergencyName: w.emergency_name, emergencyPhone: w.emergency_phone, payoutKind: w.payout_kind, payoutHint: w.payout_hint,
     kycName: w.kyc_name, kycLast4: w.kyc_last4, kycSent: idSent, kycDone: Boolean(w.kyc_ref),
     addressChecked: w.address_checked, skillsChecked: w.skills_checked, policeChecked: w.police_checked,
-    rates, portfolio, missing,
+    rates, portfolio, certificates, missing,
   };
 }
 
@@ -244,6 +249,23 @@ export async function checkIdentity(sql: Sql, me: User, body: Body) {
   must(idCard, "Add a photo of your ID first.");
   await sql`update ls_workers set kyc_name = ${name}, kyc_last4 = ${last4} where user_id = ${me.id} and kyc_ref is null`;
   await log(sql, me.id, "id-sent", "Sent an ID for checking");
+}
+
+/**
+ * A stand-in for a licensed Aadhaar e-KYC provider, so the whole flow can be tried before one is
+ * signed up. It checks nothing, so it is switched off in live mode. It never receives the full number.
+ */
+export async function testEkyc(sql: Sql, me: User, body: Body) {
+  must(!live(), "Test e-KYC is off. Send a photo of your ID instead.", 403);
+  const name = text(body.name, 60, "the name on your ID");
+  const last4 = text(body.last4, 4, "the last 4 digits");
+  must(/^\d{4}$/.test(last4), "Type only the last 4 digits.");
+  must(body.consent === true, "Tick the box to agree to the identity check.");
+  const [w] = await sql`update ls_workers set kyc_name = ${name}, kyc_last4 = ${last4}, kyc_ref = ${`TEST-EKYC-${randomBytes(4).toString("hex")}`}
+    where user_id = ${me.id} and kyc_ref is null returning 1`;
+  must(w, "Your ID is already checked.");
+  await sql`delete from ls_files where owner_id = ${me.id} and kind = 'idcard'`;
+  await log(sql, me.id, "id-test-ekyc", "Used the test e-KYC");
 }
 
 export async function submitProfile(sql: Sql, me: User) {

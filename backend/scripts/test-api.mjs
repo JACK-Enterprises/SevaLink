@@ -1,16 +1,18 @@
 // Checks every screen loads and every rule holds, against a running app with a database.
-// It creates accounts and changes settings, so only use it on an empty, throwaway database.
+// It creates accounts and changes settings, so test-run.mjs gives it an empty schema of its own.
 import { spawnSync } from "node:child_process";
 import { createHmac } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { connect } from "./connect.mjs";
+import { databaseSettings } from "../src/database-url.ts";
 
 const base = process.env.APP_URL || "http://localhost:3000";
 
-if (!process.env.CI) {
-  console.error("This test changes data. Run it only against a throwaway database, with CI=true set.");
+if (!process.env.DB_SCHEMA?.startsWith("ls_test_")) {
+  console.error("This test changes data. Run it with: npm test (it uses a throwaway schema).");
   process.exit(1);
 }
+const secret = process.env.APP_SECRET || databaseSettings().password;
 
 let failures = 0;
 const check = (name, ok, extra) => {
@@ -52,9 +54,11 @@ if (health?.database !== "connected") {
 }
 
 const screens = [
-  "/", "/help", "/login", "/register", "/forgot", "/notifications", "/sw.js",
+  "/", "/help", "/login", "/register", "/forgot", "/notifications", "/verify", "/sw.js",
+  "/manifest.webmanifest", "/icon.svg", "/icon-192.png", "/icon-512.png", "/icon-maskable-512.png",
   "/customer", "/customer/search", "/customer/worker", "/customer/book", "/customer/booking", "/customer/bookings", "/customer/account",
   "/worker", "/worker/jobs", "/worker/job", "/worker/earnings", "/worker/profile", "/worker/account",
+  "/messages", "/messages/support", "/customer/wallet",
   "/admin", "/admin/workers", "/admin/users", "/admin/bookings", "/admin/payments", "/admin/problems",
   "/admin/categories", "/admin/reviews", "/admin/announcements", "/admin/activity", "/admin/settings",
 ];
@@ -128,7 +132,7 @@ r = await customer.post("/api/auth/login", { phone: "9111111111", password: PASS
 const sql = connect();
 const plant = (mobile, code) => sql`
   update ls_otps set tries = 0, expires_at = now() + interval '5 minutes',
-    code_hash = ${createHmac("sha256", process.env.APP_SECRET || process.env.DATABASE_PASSWORD).update(`reset:${mobile}:${code}`).digest("hex")}
+    code_hash = ${createHmac("sha256", secret).update(`reset:${mobile}:${code}`).digest("hex")}
   where phone = ${mobile}`;
 r = await guest.post("/api/auth/otp", { phone: "9111111113", purpose: "reset" });
 check("a reset code is never shown on screen", r.status === 200 && r.data.demoCode === undefined, r.data);
@@ -327,7 +331,8 @@ r = await boss.post("/api/admin", { type: "refundDone", paymentId: refund.id });
 r = await view(customer, next);
 check("customer sees the refund processed", r.refund?.status === "processed", r);
 
-r = await boss.post("/api/admin", { type: "settings", cancel_fee_percent: 10, free_cancel_minutes: 0, no_show_minutes: 30 });
+const rules = { cancel_fee_percent: 10, free_cancel_minutes: 0, no_show_minutes: 30, customer_fee_percent: 1, worker_fee_percent: 1, cash_allowed: 0 };
+r = await boss.post("/api/admin", { type: "settings", ...rules });
 check("admin changes the cancellation rules", r.status === 200, r);
 next = await newBooking();
 await agreeAndPay(next);
@@ -372,6 +377,223 @@ r = await customer.post("/api/bookings", { ...request, kind: "scheduled", schedu
 check("scheduled hourly booking", r.status === 200 && (await view(customer, r.data.id)).listedPrice === 900, r);
 r = await customer.post("/api/bookings", { ...request, kind: "scheduled", scheduledAt: "2020-01-01T10:00" });
 check("past time is refused", r.status === 409, r);
+
+// ---- commission set by the admin, material cost and cash ----
+r = await boss.post("/api/admin", { type: "settings", ...rules, customer_fee_percent: 11 });
+check("commission above 10% is refused", r.status === 409, r);
+r = await boss.post("/api/admin", { type: "settings", ...rules, customer_fee_percent: 2, worker_fee_percent: 3, cash_allowed: 1 });
+check("admin changes commission and allows cash", r.status === 200, r);
+r = await guest.get("/api/catalog");
+check("new commission is published", r.data.fees.customer === 2 && r.data.fees.worker === 3 && r.data.fees.cash === true, r.data.fees);
+next = await newBooking();
+await agreeAndPay(next);
+r = await boss.post("/api/admin", { type: "settings", ...rules, cash_allowed: 1 });
+b = await view(customer, next);
+check("a booking keeps the commission it was made with", b.customerPct === 2 && b.workerPct === 3, b);
+r = await act(customer, next, { type: "extra", amount: 150, note: "Capacitor" });
+check("a customer cannot add material cost", r.status === 409, r);
+r = await act(worker, next, { type: "extra", amount: 150, note: "Capacitor" });
+check("material cost needs arrival first", r.status === 409, r);
+await act(worker, next, { type: "arrived" });
+r = await act(worker, next, { type: "extra", amount: 150, note: "" });
+check("material cost needs a note", r.status === 409, r);
+r = await act(worker, next, { type: "extra", amount: 60000, note: "Too much" });
+check("material cost has a limit", r.status === 409, r);
+r = await act(worker, next, { type: "extra", amount: 150, note: "Capacitor" });
+check("material cost is added", r.data.booking?.extras === 150 && r.data.booking.extrasNote === "Capacitor", r);
+await act(worker, next, { type: "workdone" });
+r = await act(customer, next, { type: "pay", method: "Cash" });
+const cashCode = r.data.booking?.otp;
+check("second half can be paid in cash", r.data.booking?.state === "finalpaid" && r.data.booking.paidCash > 0, r);
+const before = (await worker.get("/api/worker/earnings")).data.total;
+r = await act(worker, next, { type: "code", code: cashCode });
+const earned = (await worker.get("/api/worker/earnings")).data.total - before;
+// 800 price: customer pays 408 first. Worker is due 800 - 24 + 150 = 926, of which cash covers the rest.
+const [cashRow] = await sql`select amount::int from ls_payments where booking_id = ${next} and status = 'cash'`;
+check("payout is what is left after the cash", r.data.ok === true && earned === Math.max(0, 926 - cashRow.amount), { earned, cashRow });
+await boss.post("/api/admin", { type: "settings", ...rules });
+next = await newBooking();
+await agreeAndPay(next);
+await act(worker, next, { type: "arrived" });
+await act(worker, next, { type: "workdone" });
+r = await act(customer, next, { type: "pay", method: "Cash" });
+check("cash is refused when the admin has not allowed it", r.status === 409, r);
+
+// ---- test e-KYC, certificates and login by code ----
+const second2 = browser();
+await signUp(second2, person("worker", "Salma Begum", "9222222223"));
+r = await second2.post("/api/worker/ekyc", { name: "Salma Begum", last4: "1111", consent: false });
+check("e-KYC needs consent", r.status === 409, r);
+r = await second2.post("/api/worker/ekyc", { name: "Salma Begum", last4: "123456789012", consent: true });
+check("e-KYC never takes a full Aadhaar number", r.status === 409, r);
+r = await second2.post("/api/worker/ekyc", { name: "Salma Begum", last4: "1111", consent: true });
+check("test e-KYC marks the ID as checked", r.status === 200 && (await second2.get("/api/worker/me")).data.kycDone === true, r);
+r = await customer.post("/api/worker/ekyc", { name: "Priya", last4: "1111", consent: true });
+check("customers cannot use worker e-KYC", r.status === 403, r);
+const pdf = Buffer.concat([Buffer.from("%PDF-1.4\n"), Buffer.alloc(300)]).toString("base64");
+r = await second2.post("/api/files", { kind: "certificate", data: pdf, caption: "ITI.pdf" });
+check("certificate PDF uploads", r.status === 200 && r.data.id, r);
+const cert = `/api/files/${r.data.id}`;
+check("certificate is private", (await guest.status(cert)) === 404 && (await customer.status(cert)) === 404, cert);
+check("owner and admin can open the certificate", (await second2.status(cert)) === 200 && (await boss.status(cert)) === 200, cert);
+r = await second2.post("/api/files", { kind: "certificate", data: Buffer.from("<html>".repeat(40)).toString("base64") });
+check("a certificate must be a PDF or photo", r.status === 409, r);
+r = await customer.post("/api/files", { kind: "certificate", data: pdf });
+check("customers cannot add certificates", r.status === 403, r);
+r = await second2.post("/api/files/remove", { id: cert.split("/").pop() });
+check("certificate can be removed", r.status === 200 && (await second2.status(cert)) === 404, r);
+
+r = await guest.post("/api/auth/otp", { phone: "9111111111", purpose: "login" });
+check("a login code is never shown on screen", r.status === 200 && r.data.demoCode === undefined, r.data);
+await sql`insert into ls_otps (phone, code_hash, expires_at) values ('9111111111', '', now()) on conflict (phone) do nothing`;
+await sql`update ls_otps set tries = 0, expires_at = now() + interval '5 minutes',
+  code_hash = ${createHmac("sha256", secret).update("login:9111111111:515151").digest("hex")} where phone = '9111111111'`;
+const byCode = browser();
+r = await byCode.post("/api/auth/code-login", { phone: "9111111111", code: "515151" });
+check("login with a code works", r.status === 200 && (await byCode.get("/api/me")).data.user?.role === "customer", r);
+r = await browser().post("/api/auth/code-login", { phone: "9111111111", code: "515151" });
+check("a login code works only once", r.status === 409, r);
+
+// ---- wallet ----
+const wallet = async (who = customer) => (await who.get("/api/wallet")).data;
+r = await wallet();
+check("wallet starts empty", r.balance === 0 && r.entries.length === 0, r);
+for (const [body, why] of [[{ amount: 50, method: "UPI" }, "too little"], [{ amount: 20000, method: "UPI" }, "too much"], [{ amount: 100.5, method: "UPI" }, "not whole"], [{ amount: 500, method: "Bitcoin" }, "unknown method"]]) {
+  r = await customer.post("/api/wallet", body);
+  check(`adding money is refused: ${why}`, r.status === 409, r);
+}
+r = await worker.get("/api/wallet");
+check("workers have no wallet", r.status === 403, r);
+r = await guest.get("/api/wallet");
+check("wallet needs a login", r.status === 401, r);
+r = await customer.post("/api/wallet", { amount: 2000, method: "UPI" });
+check("money is added", r.data.balance === 2000 && r.data.entries[0].amount === 2000, r);
+await customer.post("/api/wallet", { amount: 10000, method: "PhonePe" });
+r = await customer.post("/api/wallet", { amount: 10000, method: "PhonePe" });
+check("wallet has an upper limit", r.status === 409, r);
+r = await stranger.post("/api/bookings", request);
+const poor = r.data.id;
+await act(worker, poor, { type: "accept" });
+r = await act(stranger, poor, { type: "pay", method: "Wallet" });
+check("an empty wallet cannot pay", r.status === 409 && (await view(stranger, poor)).state === "locked", r);
+await act(stranger, poor, { type: "cancel" });
+
+let have = (await wallet()).balance;
+next = await newBooking();
+await act(worker, next, { type: "accept" });
+r = await act(customer, next, { type: "pay", method: "Wallet" });
+check("first half is paid from the wallet", r.data.booking?.state === "advance" && r.data.booking.walletBalance === have - 404, r.data);
+r = await act(worker, next, { type: "cancel" });
+check("worker cancel puts it straight back", r.data.booking?.state === "cancelled" && (await wallet()).balance === have, await wallet());
+b = await view(customer, next);
+check("the wallet refund needs no admin", b.refund?.status === "processed" && b.refund.toWallet === 404, b.refund);
+
+next = await newBooking();
+await act(worker, next, { type: "accept" });
+await act(customer, next, { type: "pay", method: "UPI" });
+await act(worker, next, { type: "arrived" });
+await act(worker, next, { type: "workdone" });
+await act(customer, next, { type: "pay", method: "Wallet" });
+await act(customer, next, { type: "dispute", reason: "Not working" });
+r = (await boss.get("/api/admin?view=complaints")).data.find((x) => x.booking === next);
+await boss.post("/api/admin", { type: "resolve", complaintId: r.id, refundPercent: 100, resolution: "Full refund" });
+b = await view(customer, next);
+check("a mixed refund returns only the wallet part", b.refund?.amount === 808 && b.refund.toWallet === 404 && b.refund.status === "processing" && b.walletBalance === have, b.refund);
+
+next = await newBooking();
+await act(worker, next, { type: "accept" });
+const spend = await Promise.all([act(customer, next, { type: "pay", method: "Wallet" }), act(customer, next, { type: "pay", method: "Wallet" })]);
+check("paying twice at once charges once", spend.filter((x) => x.status === 200).length === 1 && (await wallet()).balance === have - 404, spend.map((x) => x.status));
+await act(worker, next, { type: "cancel" });
+
+// ---- changing the time ----
+const day = (n, time) => new Date(Date.now() + n * 86400_000 + 5.5 * 3600_000).toISOString().slice(0, 11) + time;
+next = await newBooking({ kind: "scheduled", scheduledAt: day(2, "11:00") });
+r = await act(customer, next, { type: "reschedule", at: "2020-01-01T10:00" });
+check("a past time is refused", r.status === 409, r);
+r = await act(customer, next, { type: "reschedule", at: day(90, "10:00") });
+check("a time beyond 60 days is refused", r.status === 409, r);
+r = await act(customer, next, { type: "reschedule", at: day(2, "11:00") });
+check("the same time is refused", r.status === 409, r);
+r = await act(stranger, next, { type: "reschedule", at: day(3, "15:00") });
+check("others cannot change the time", r.status === 404, r);
+r = await act(customer, next, { type: "reschedule", at: day(3, "15:00") });
+const old = r.data.booking?.when;
+check("a new time is asked for", r.data.booking?.reschedule?.mine === true && new Date(old).toISOString().slice(11, 16) === "05:30", r.data);
+r = await act(customer, next, { type: "reschedule-reply", accept: true });
+check("you cannot agree to your own time", r.status === 409, r);
+b = await view(worker, next);
+check("the other side is asked", b.reschedule?.mine === false, b.reschedule);
+r = await act(worker, next, { type: "reschedule-reply", accept: false });
+check("keeping the old time", r.data.booking?.reschedule === null && r.data.booking.when === old, r.data);
+await act(worker, next, { type: "reschedule", at: day(4, "16:30") });
+r = await act(customer, next, { type: "reschedule-reply", accept: true });
+check("agreeing moves the booking", r.data.booking?.reschedule === null && new Date(r.data.booking.when).toISOString().slice(11, 16) === "11:00" && r.data.booking.kind === "scheduled", r.data);
+await act(customer, next, { type: "reschedule", at: day(5, "09:00") });
+r = await act(customer, next, { type: "reschedule-reply", accept: false });
+check("a request can be withdrawn", r.data.booking?.reschedule === null, r.data);
+r = await act(customer, next, { type: "reschedule-reply", accept: true });
+check("nothing to answer is refused", r.status === 409, r);
+
+// ---- work photos and the clock ----
+await agreeAndPay(next);
+r = await worker.post("/api/files", { kind: "before", bookingId: next, data: picture });
+check("work photos wait for arrival", r.status === 409, r);
+await act(worker, next, { type: "arrived" });
+r = await act(customer, next, { type: "reschedule", at: day(6, "10:00") });
+check("no time change once the worker arrived", r.status === 409, r);
+r = await customer.post("/api/files", { kind: "before", bookingId: next, data: picture });
+check("customers cannot add work photos", r.status === 404, r);
+const shots = [];
+for (let i = 0; i < 4; i++) shots.push((await worker.post("/api/files", { kind: "before", bookingId: next, data: picture })).data.id);
+r = await worker.post("/api/files", { kind: "before", bookingId: next, data: picture });
+check("only 4 before photos", r.status === 409 && shots.every(Boolean), r);
+check("work photos are private", (await guest.status(`/api/files/${shots[0]}`)) === 404 && (await stranger.status(`/api/files/${shots[0]}`)) === 404 && (await customer.status(`/api/files/${shots[0]}`)) === 200);
+await worker.post("/api/files/remove", { id: shots[0] });
+b = await view(customer, next);
+check("before photos show, apart from problem photos", b.work.before.length === 3 && b.photos.length === 0 && b.work.arrivedAt && !b.work.doneAt, b.work);
+await act(worker, next, { type: "workdone" });
+r = await worker.post("/api/files", { kind: "before", bookingId: next, data: picture });
+check("no before photo after the work", r.status === 409, r);
+const later = (await worker.post("/api/files", { kind: "after", bookingId: next, data: picture })).data.id;
+await worker.post("/api/files/remove", { id: shots[1] });
+b = await view(customer, next);
+check("after photo and finish time are saved", b.work.after[0]?.id === later && b.work.before.length === 3 && b.work.doneAt, b.work);
+
+// ---- book again ----
+check("a booking carries what Book again needs", b.workerId === workerId && b.categoryId === "electrician", b);
+r = await customer.get("/api/bookings");
+check("the list names the worker", r.data.every((x) => x.workerId === workerId), r.data[0]);
+
+// ---- inbox and support ----
+next = await newBooking();
+await view(worker, next);
+await act(customer, next, { type: "say", text: "Are you free today?" });
+r = (await worker.get("/api/inbox")).data;
+const thread = r.threads.find((x) => x.id === next);
+check("the inbox shows the unread message", thread?.unread === 1 && thread.text === "Are you free today?" && thread.mine === false && r.threads[0].id === next, thread);
+check("unread messages are counted", (await worker.get("/api/me")).data.messages >= 1);
+const count = (await worker.get("/api/me")).data.messages;
+await view(worker, next);
+check("opening the booking marks it read", (await worker.get("/api/me")).data.messages === count - 1 && (await worker.get("/api/inbox")).data.threads[0].unread === 0);
+r = (await stranger.get("/api/inbox")).data;
+check("others do not see the thread", !r.threads.some((x) => x.id === next), r.threads);
+r = await guest.get("/api/inbox");
+check("inbox needs a login", r.status === 401, r);
+r = await stranger.post("/api/support", { text: "  " });
+check("an empty support message is refused", r.status === 409, r);
+r = await stranger.post("/api/support", { text: "x".repeat(501) });
+check("a very long support message is refused", r.status === 409, r);
+for (const n of [1, 2, 3]) await stranger.post("/api/support", { text: `Help ${n}` });
+r = await stranger.post("/api/support", { text: "Help 4" });
+check("support messages have a limit", r.status === 409, r);
+r = (await boss.get("/api/admin?view=complaints")).data.find((x) => x.reason === "Help 1");
+check("admin sees the support message", r && r.booking === null, r);
+await boss.post("/api/admin", { type: "resolve", complaintId: r.id, resolution: "We can help" });
+r = (await stranger.get("/api/support")).data;
+check("the reply shows in the thread", r.length === 3 && r[0].resolution === "We can help", r);
+r = (await stranger.get("/api/inbox")).data;
+check("the inbox shows the reply", r.support?.text === "We can help", r.support);
 
 // ---- admin tools ----
 r = await boss.post("/api/admin", { type: "category", name: "Pest control", hint: "Ants, rats", minHourly: 100, maxHourly: 500, minDaily: 500, maxDaily: 2000, minFixed: 200, maxFixed: 5000 });
